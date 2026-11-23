@@ -1,0 +1,69 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: virtualhike-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - virtualhike
+
+  backend:
+    build:
+      context: ./backend
+    image: virtualhike-backend:latest
+    # Imagen construida en local: no intentar descargarla de un registro.
+    pull_policy: never
+    container_name: virtualhike-backend
+    restart: unless-stopped
+    environment:
+      GIN_MODE: release
+      TZ: ${TZ:-UTC}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-virtualhike}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-virtualhike}
+      DB_NAME: ${POSTGRES_DB:-virtualhike}
+      DB_SSLMODE: disable
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - virtualhike
+
+  frontend:
+    build:
+      context: ./frontend
+    image: virtualhike-frontend:latest
+    # Imagen construida en local: no intentar descargarla de un registro.
+    pull_policy: never
+    container_name: virtualhike-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    networks:
+      - virtualhike
+
+volumes:
+  db_data:
+
+networks:
+  virtualhike:
+    driver: bridge
