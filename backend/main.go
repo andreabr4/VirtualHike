@@ -1,16 +1,50 @@
 package main
 
 import (
-  "github.com/gin-gonic/gin"
-  "net/http"
+	"context"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
-  router := gin.Default()
-  router.GET("/ping", func(c *gin.Context) {
-    c.JSON(http.StatusOK, gin.H{
-      "message": "pong",
-    })
-  })
-  router.Run()
+	cfg := loadConfig()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	db, err := connectDB(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("base de datos: %v", err)
+	}
+	defer db.Close()
+
+	if err := migrate(ctx, db); err != nil {
+		log.Fatalf("migración: %v", err)
+	}
+
+	app := newApp(cfg, db)
+
+	router := gin.Default()
+	// No confiamos en cabeceras de proxy para identificar al cliente.
+	_ = router.SetTrustedProxies(nil)
+
+	router.GET("/ping", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"message": "pong"})
+	})
+
+	api := router.Group("/api")
+	{
+		auth := api.Group("/auth")
+		auth.GET("/google/login", app.handleGoogleLogin)
+		auth.GET("/google/callback", app.handleGoogleCallback)
+		auth.GET("/me", app.requireAuth(), app.handleMe)
+		auth.POST("/logout", app.handleLogout)
+	}
+
+	if err := router.Run(":" + cfg.Port); err != nil {
+		log.Fatalf("servidor: %v", err)
+	}
 }

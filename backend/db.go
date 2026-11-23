@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// User representa a un usuario autenticado mediante Google OAuth.
+type User struct {
+	ID        int64  `json:"id"`
+	GoogleID  string `json:"-"`
+	Email     string `json:"email"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatarUrl"`
+}
+
+func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("crear pool de conexiones: %w", err)
+	}
+
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("conectar con PostgreSQL: %w", err)
+	}
+
+	return pool, nil
+}
+
+// migrate aplica de forma idempotente los cambios necesarios sobre el
+// esquema. Es necesario porque los scripts de db/init/ solo se ejecutan la
+// primera vez que se crea el volumen de datos.
+func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	const createUsers = `
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    google_id VARCHAR(255) UNIQUE NOT NULL,
+    email VARCHAR(255),
+    name VARCHAR(255),
+    avatar_url TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+)`
+
+	if _, err := pool.Exec(ctx, createUsers); err != nil {
+		return fmt.Errorf("crear tabla users: %w", err)
+	}
+
+	const addProfileColumns = `
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS avatar_url TEXT`
+
+	if _, err := pool.Exec(ctx, addProfileColumns); err != nil {
+		return fmt.Errorf("añadir columnas de perfil a users: %w", err)
+	}
+
+	return nil
+}
+
+// upsertUser crea el usuario la primera vez que inicia sesión y, en las
+// siguientes, actualiza los datos de perfil que devuelve Google.
+func (a *App) upsertUser(ctx context.Context, googleID, email, name, avatarURL string) (User, error) {
+	const query = `
+INSERT INTO users (google_id, email, name, avatar_url)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (google_id) DO UPDATE
+    SET email      = EXCLUDED.email,
+        name       = EXCLUDED.name,
+        avatar_url = EXCLUDED.avatar_url
+RETURNING id, google_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avatar_url, '')`
+
+	var u User
+	err := a.db.QueryRow(ctx, query, googleID, email, name, avatarURL).
+		Scan(&u.ID, &u.GoogleID, &u.Email, &u.Name, &u.AvatarURL)
+	if err != nil {
+		return User{}, fmt.Errorf("guardar usuario: %w", err)
+	}
+
+	return u, nil
+}
+
+func (a *App) getUserByID(ctx context.Context, id int64) (User, error) {
+	const query = `
+SELECT id, google_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avatar_url, '')
+FROM users
+WHERE id = $1`
+
+	var u User
+	err := a.db.QueryRow(ctx, query, id).
+		Scan(&u.ID, &u.GoogleID, &u.Email, &u.Name, &u.AvatarURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, err
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("buscar usuario: %w", err)
+	}
+
+	return u, nil
+}
