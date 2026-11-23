@@ -1,0 +1,15 @@
+# Configuración local (credenciales)
+.env
+
+# Dependencias y artefactos de compilación
+node_modules/
+dist/
+dist-ssr/
+bin/
+tmp/
+*.log
+
+# Editor y sistema operativo
+.DS_Store
+.idea/
+.vscode/
