@@ -66,7 +66,52 @@ así que no es necesario borrar la base de datos.
 | `GET` | `/api/auth/google/login` | Redirige a Google para iniciar sesión |
 | `GET` | `/api/auth/google/callback` | Callback de Google; crea la sesión |
 | `GET` | `/api/auth/me` | Devuelve el usuario de la sesión (401 si no hay) |
+| `GET` | `/api/auth/verify` | Comprueba la sesión y devuelve la cuenta (401 si no es válida) |
 | `POST` | `/api/auth/logout` | Elimina la cookie de sesión |
+
+### Middleware de autenticación
+
+[`backend/middleware.go`](backend/middleware.go) define `RequireAuth`, un
+middleware reutilizable de Gin que protege cualquier ruta. Para cada petición:
+
+1. Lee la cookie de sesión `vh_session`.
+2. Valida la firma, el algoritmo (`HS256`), la caducidad y el identificador del
+   usuario del JWT.
+3. Comprueba en la base de datos que la cuenta sigue existiendo, de modo que una
+   cuenta eliminada no pueda seguir usando una sesión antigua.
+
+Si la sesión es válida deja el usuario en el contexto de Gin y continúa; si no,
+responde `401`. Los errores de base de datos se devuelven como `500`.
+
+El endpoint `/api/auth/verify` usa ese middleware y sirve para comprobar desde el
+frontend o con `curl` que la sesión es válida:
+
+```bash
+curl -i http://localhost:8080/api/auth/verify --cookie "vh_session=..."
+```
+
+Respuesta válida:
+
+```json
+{
+  "authenticated": true,
+  "user": {
+    "id": 1,
+    "email": "hiker@example.com",
+    "name": "Hiker",
+    "avatarUrl": "https://..."
+  }
+}
+```
+
+Los tests unitarios del middleware y del endpoint están en
+[`backend/middleware_test.go`](backend/middleware_test.go) y se ejecutan con:
+
+```bash
+cd backend
+go test ./...
+```
+
 
 El frontend consume `/api/...` a través de nginx (`frontend/nginx.conf`) en
 Docker y del proxy de Vite (`frontend/vite.config.ts`) con `npm run dev`, de

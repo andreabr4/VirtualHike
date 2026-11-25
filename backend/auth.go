@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/subtle"
-	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -31,13 +29,15 @@ const (
 type App struct {
 	cfg   Config
 	db    *pgxpool.Pool
+	users UserStore
 	oauth *oauth2.Config
 }
 
 func newApp(cfg Config, db *pgxpool.Pool) *App {
 	return &App{
-		cfg: cfg,
-		db:  db,
+		cfg:   cfg,
+		db:    db,
+		users: pgUserStore{db: db},
 		oauth: &oauth2.Config{
 			ClientID:     cfg.GoogleClientID,
 			ClientSecret: cfg.GoogleClientSecret,
@@ -159,21 +159,28 @@ func (a *App) handleGoogleCallback(c *gin.Context) {
 
 // handleMe devuelve el usuario de la sesión actual.
 func (a *App) handleMe(c *gin.Context) {
-	userID := c.GetInt64(contextUserIDKey)
-
-	user, err := a.getUserByID(c.Request.Context(), userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		a.clearSessionCookie(c)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Sesión no válida."})
-		return
-	}
-	if err != nil {
-		log.Printf("auth/me: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error interno."})
+	user, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "No autenticado."})
 		return
 	}
 
 	c.JSON(http.StatusOK, user)
+}
+
+// handleVerifySession confirma que la sesión es válida y devuelve la cuenta
+// asociada. Sirve como endpoint de comprobación del middleware RequireAuth.
+func (a *App) handleVerifySession(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "No autenticado."})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"authenticated": true,
+		"user":          user,
+	})
 }
 
 // handleLogout elimina la cookie de sesión.
@@ -182,31 +189,10 @@ func (a *App) handleLogout(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// requireAuth valida el JWT de la cookie de sesión y deja el ID del usuario
-// disponible en el contexto de Gin.
+// requireAuth aplica el middleware reutilizable RequireAuth con la
+// configuración y el almacén de usuarios de esta aplicación.
 func (a *App) requireAuth() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		rawToken, err := c.Cookie(sessionCookieName)
-		if err != nil || rawToken == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "No autenticado."})
-			return
-		}
-
-		claims := &sessionClaims{}
-		token, err := jwt.ParseWithClaims(
-			rawToken,
-			claims,
-			func(*jwt.Token) (any, error) { return []byte(a.cfg.SessionSecret), nil },
-			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-		)
-		if err != nil || !token.Valid || claims.UserID == 0 {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Sesión no válida."})
-			return
-		}
-
-		c.Set(contextUserIDKey, claims.UserID)
-		c.Next()
-	}
+	return RequireAuth(a.cfg.SessionSecret, a.users.GetUserByID)
 }
 
 type sessionClaims struct {

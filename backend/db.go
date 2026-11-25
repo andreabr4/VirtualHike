@@ -89,14 +89,25 @@ RETURNING id, google_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avata
 	return u, nil
 }
 
-func (a *App) getUserByID(ctx context.Context, id int64) (User, error) {
+// UserStore define las operaciones de lectura de usuarios que necesita el
+// middleware de autenticación. Permite sustituirlo por un doble de prueba.
+type UserStore interface {
+	GetUserByID(ctx context.Context, id int64) (User, error)
+}
+
+// pgUserStore implementa UserStore sobre PostgreSQL.
+type pgUserStore struct {
+	db *pgxpool.Pool
+}
+
+func (s pgUserStore) GetUserByID(ctx context.Context, id int64) (User, error) {
 	const query = `
 SELECT id, google_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avatar_url, '')
 FROM users
 WHERE id = $1`
 
 	var u User
-	err := a.db.QueryRow(ctx, query, id).
+	err := s.db.QueryRow(ctx, query, id).
 		Scan(&u.ID, &u.GoogleID, &u.Email, &u.Name, &u.AvatarURL)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, err
