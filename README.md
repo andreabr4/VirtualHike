@@ -112,6 +112,18 @@ cd backend
 go test ./...
 ```
 
+### Comprobación desde la interfaz
+
+La pantalla principal incluye el panel **«Comprobación del middleware»**, que
+llama a `GET /api/auth/verify` con las cookies de la sesión y muestra el
+resultado:
+
+- Con sesión iniciada: `200` y los datos de la cuenta.
+- Sin sesión o con una cuenta eliminada: `401` con el mensaje del servidor.
+
+Para probar el caso no autorizado, pulsa **Cerrar sesión** y después
+**Comprobar sesión en el servidor**.
+
 
 El frontend consume `/api/...` a través de nginx (`frontend/nginx.conf`) en
 Docker y del proxy de Vite (`frontend/vite.config.ts`) con `npm run dev`, de

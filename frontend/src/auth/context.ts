@@ -7,6 +7,10 @@ export type User = {
   avatarUrl: string
 }
 
+export type SessionVerification =
+  | { ok: true; status: number; user: User }
+  | { ok: false; status: number; error: string }
+
 export type AuthContextValue = {
   user: User | null
   loading: boolean
@@ -14,6 +18,7 @@ export type AuthContextValue = {
   login: () => void
   logout: () => Promise<void>
   refresh: () => Promise<void>
+  verify: () => Promise<SessionVerification>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import heroImg from './assets/hero.png'
 import { useAuth } from './auth/context'
+import { SessionCheck } from './auth/SessionCheck'
 import './auth.css'
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -142,6 +143,8 @@ function App() {
             </>
           )}
         </section>
+
+        <SessionCheck />
       </main>
     </div>
   )
