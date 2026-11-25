@@ -1,0 +1,229 @@
+/* Estilos de la pantalla de autenticación de VirtualHike. */
+
+#root {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border-inline: none;
+}
+
+body {
+  background:
+    radial-gradient(circle at 20% 0%, var(--accent-bg), transparent 45%),
+    var(--bg);
+}
+
+.page {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px clamp(16px, 5vw, 48px);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 20px;
+  color: var(--text-h);
+  letter-spacing: -0.3px;
+}
+
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  font-size: 18px;
+}
+
+.session {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.session-name {
+  font-size: 15px;
+  color: var(--text-h);
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 20px 64px;
+  text-align: center;
+}
+
+.hero-image {
+  width: 120px;
+  height: auto;
+  margin-bottom: 8px;
+}
+
+h1 {
+  max-width: 16ch;
+  margin: 0 0 12px;
+  font-size: clamp(32px, 6vw, 52px);
+  line-height: 1.1;
+  letter-spacing: -1.5px;
+}
+
+.lead {
+  max-width: 46ch;
+  font-size: 18px;
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 32px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  box-sizing: border-box;
+}
+
+.muted {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.alert {
+  max-width: 46ch;
+  margin: 20px auto 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid #e0a3a3;
+  background: #fdecec;
+  color: #8a1f1f;
+  font-size: 15px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .alert {
+    border-color: #6b2b2b;
+    background: #2a1515;
+    color: #f3b4b4;
+  }
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-google {
+  background: #fff;
+  color: #1f1f1f;
+  border-color: #d8d8d8;
+}
+
+.btn-google:hover {
+  background: #f6f6f6;
+}
+
+.google-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.btn-ghost {
+  padding: 8px 14px;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-h);
+}
+
+.btn-ghost:hover {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.avatar-fallback {
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.profile-data {
+  min-width: 0;
+  text-align: left;
+}
+
+.profile-name {
+  font-weight: 600;
+  font-size: 17px;
+  color: var(--text-h);
+}
+
+.profile-email {
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .session-name {
+    display: none;
+  }
+
+  .card {
+    padding: 22px;
+  }
+}
