@@ -77,6 +77,46 @@ ALTER TABLE users
 		return fmt.Errorf("añadir columnas de perfil y tokens a users: %w", err)
 	}
 
+	const createRoutes = `
+CREATE TABLE IF NOT EXISTS routes (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    continent VARCHAR(50) UNIQUE NOT NULL,
+    description TEXT,
+    total_distance_km NUMERIC(8, 2) NOT NULL CHECK (total_distance_km > 0),
+    path_geojson JSONB NOT NULL
+)`
+
+	if _, err := pool.Exec(ctx, createRoutes); err != nil {
+		return fmt.Errorf("crear tabla routes: %w", err)
+	}
+
+	const createUserRoutes = `
+CREATE TABLE IF NOT EXISTS user_routes (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE RESTRICT,
+    status VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS'
+        CHECK (status IN ('IN_PROGRESS', 'COMPLETED')),
+    distance_walked_km NUMERIC(8, 2) NOT NULL DEFAULT 0.00 CHECK (distance_walked_km >= 0),
+    started_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP WITH TIME ZONE,
+    last_sync_at TIMESTAMP WITH TIME ZONE
+)`
+
+	if _, err := pool.Exec(ctx, createUserRoutes); err != nil {
+		return fmt.Errorf("crear tabla user_routes: %w", err)
+	}
+
+	const createActiveRouteIndex = `
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_route_per_user
+ON user_routes (user_id)
+WHERE status = 'IN_PROGRESS'`
+
+	if _, err := pool.Exec(ctx, createActiveRouteIndex); err != nil {
+		return fmt.Errorf("crear índice de ruta activa: %w", err)
+	}
+
 	return nil
 }
 
