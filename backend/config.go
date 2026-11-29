@@ -22,6 +22,10 @@ type Config struct {
 	GoogleClientSecret string
 	GoogleRedirectURL  string
 
+	// HealthAPIBaseURL es la raíz de la API REST de Google Health. Se puede
+	// sobrescribir en los tests para apuntar a un servidor local.
+	HealthAPIBaseURL string
+
 	// AppURL es la URL del frontend a la que se redirige al usuario tras
 	// completar el flujo OAuth.
 	AppURL string
@@ -40,6 +44,7 @@ func loadConfig() Config {
 		GoogleClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
 		GoogleRedirectURL:  getenv("GOOGLE_REDIRECT_URL", "http://localhost:3000/api/auth/google/callback"),
+		HealthAPIBaseURL:   getenv("HEALTH_API_BASE_URL", "https://health.googleapis.com/v4"),
 		AppURL:             strings.TrimRight(appURL, "/"),
 		SessionSecret:      os.Getenv("SESSION_SECRET"),
 		SessionTTL:         7 * 24 * time.Hour,

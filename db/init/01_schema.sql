@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(255),
     name VARCHAR(255),
     avatar_url TEXT,
+    google_access_token TEXT,
+    google_refresh_token TEXT,
+    google_token_expiry TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

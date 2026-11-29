@@ -60,6 +60,12 @@ func TestGoogleLoginRedirectsWithStateAndPKCE(t *testing.T) {
 	if q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
 		t.Error("falta el code_challenge PKCE con método S256")
 	}
+	if q.Get("access_type") != "offline" {
+		t.Errorf("access_type esperado offline, obtenido %q", q.Get("access_type"))
+	}
+	if !strings.Contains(q.Get("scope"), "googlehealth.activity_and_fitness.readonly") {
+		t.Errorf("falta el scope de Google Health: %q", q.Get("scope"))
+	}
 
 	cookies := w.Result().Cookies()
 	stateCookie := findCookie(cookies, stateCookieName)
@@ -68,6 +74,24 @@ func TestGoogleLoginRedirectsWithStateAndPKCE(t *testing.T) {
 	}
 	if findCookie(cookies, verifierCookieName) == nil {
 		t.Error("falta la cookie del verifier PKCE")
+	}
+}
+
+func TestGoogleLoginForceRequestsConsent(t *testing.T) {
+	app := newTestApp()
+	router := gin.New()
+	router.GET("/api/auth/google/login", app.handleGoogleLogin)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/login?force=1", nil)
+	router.ServeHTTP(w, req)
+
+	location, err := url.Parse(w.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("Location inválida: %v", err)
+	}
+	if got := location.Query().Get("prompt"); got != "consent" {
+		t.Errorf("prompt esperado consent, obtenido %q", got)
 	}
 }
 
