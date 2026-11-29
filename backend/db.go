@@ -117,6 +117,20 @@ WHERE status = 'IN_PROGRESS'`
 		return fmt.Errorf("crear índice de ruta activa: %w", err)
 	}
 
+	const createDailyActivity = `
+CREATE TABLE IF NOT EXISTS daily_activity (
+    id SERIAL PRIMARY KEY,
+    user_route_id INTEGER NOT NULL REFERENCES user_routes(id) ON DELETE CASCADE,
+    activity_date DATE NOT NULL,
+    steps INTEGER NOT NULL DEFAULT 0 CHECK (steps >= 0),
+    distance_km NUMERIC(8, 2) NOT NULL DEFAULT 0.00 CHECK (distance_km >= 0),
+    UNIQUE (user_route_id, activity_date)
+)`
+
+	if _, err := pool.Exec(ctx, createDailyActivity); err != nil {
+		return fmt.Errorf("crear tabla daily_activity: %w", err)
+	}
+
 	return nil
 }
 

@@ -49,6 +49,7 @@ func main() {
 
 		routes := api.Group("/routes")
 		routes.GET("", app.handleListRoutes)
+		routes.GET("/progress", app.requireAuth(), app.handleRouteProgress)
 		routes.GET("/:id", app.handleRouteDetail)
 		routes.POST("/:id/select", app.requireAuth(), app.handleSelectRoute)
 	}

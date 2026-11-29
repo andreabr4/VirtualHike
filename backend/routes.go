@@ -74,6 +74,23 @@ type pgRouteStore struct {
 	db *pgxpool.Pool
 }
 
+// scanUserRoute lee las columnas comunes de user_routes en el orden en que las
+// devuelven las consultas de este archivo.
+func scanUserRoute(row pgx.Row) (UserRoute, error) {
+	var userRoute UserRoute
+	err := row.Scan(
+		&userRoute.ID,
+		&userRoute.UserID,
+		&userRoute.RouteID,
+		&userRoute.Status,
+		&userRoute.DistanceWalkedKm,
+		&userRoute.StartedAt,
+		&userRoute.CompletedAt,
+		&userRoute.LastSyncAt,
+	)
+	return userRoute, err
+}
+
 func (s pgRouteStore) ListRoutes(ctx context.Context) ([]Route, error) {
 	const query = `
 SELECT id, name, continent, COALESCE(description, ''), total_distance_km
@@ -153,17 +170,7 @@ FROM user_routes
 WHERE user_id = $1 AND status = $2
 LIMIT 1`
 
-	var userRoute UserRoute
-	err := s.db.QueryRow(ctx, query, userID, routeStatusInProgress).Scan(
-		&userRoute.ID,
-		&userRoute.UserID,
-		&userRoute.RouteID,
-		&userRoute.Status,
-		&userRoute.DistanceWalkedKm,
-		&userRoute.StartedAt,
-		&userRoute.CompletedAt,
-		&userRoute.LastSyncAt,
-	)
+	userRoute, err := scanUserRoute(s.db.QueryRow(ctx, query, userID, routeStatusInProgress))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -192,16 +199,8 @@ WHERE NOT EXISTS (
 RETURNING id, user_id, route_id, status, distance_walked_km,
           started_at, completed_at, last_sync_at`
 
-	var userRoute UserRoute
-	err := s.db.QueryRow(ctx, query, userID, routeID, routeStatusInProgress).Scan(
-		&userRoute.ID,
-		&userRoute.UserID,
-		&userRoute.RouteID,
-		&userRoute.Status,
-		&userRoute.DistanceWalkedKm,
-		&userRoute.StartedAt,
-		&userRoute.CompletedAt,
-		&userRoute.LastSyncAt,
+	userRoute, err := scanUserRoute(
+		s.db.QueryRow(ctx, query, userID, routeID, routeStatusInProgress),
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return UserRoute{}, errActiveRouteExists
