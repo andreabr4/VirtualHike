@@ -119,7 +119,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const data = (await response.json()) as { authenticated: boolean; user: User }
+      const data = (await response.json()) as {
+        authenticated: boolean
+        user: User
+      }
       setUser(data.user)
       return { ok: true, status: response.status, user: data.user }
     } catch (err) {

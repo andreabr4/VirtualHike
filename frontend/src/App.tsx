@@ -7,8 +7,10 @@ import './auth.css'
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   cancelled: 'Has cancelado el inicio de sesión con Google.',
   invalid_state: 'La sesión de autenticación ha caducado. Inténtalo de nuevo.',
-  invalid_request: 'Google no ha devuelto la información necesaria. Inténtalo de nuevo.',
-  exchange_failed: 'No se ha podido validar la cuenta con Google. Inténtalo de nuevo.',
+  invalid_request:
+    'Google no ha devuelto la información necesaria. Inténtalo de nuevo.',
+  exchange_failed:
+    'No se ha podido validar la cuenta con Google. Inténtalo de nuevo.',
   invalid_token: 'No se ha podido verificar tu identidad con Google.',
   email_not_verified: 'Tu correo de Google no está verificado.',
   server_error: 'Ha ocurrido un error en el servidor. Inténtalo más tarde.',
@@ -70,7 +72,11 @@ function App() {
         {user && (
           <div className="session">
             <span className="session-name">{user.name || user.email}</span>
-            <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => void logout()}
+            >
               Cerrar sesión
             </button>
           </div>
@@ -78,11 +84,18 @@ function App() {
       </header>
 
       <main className="content">
-        <img src={heroImg} className="hero-image" alt="" width="170" height="179" />
+        <img
+          src={heroImg}
+          className="hero-image"
+          alt=""
+          width="170"
+          height="179"
+        />
 
         <h1>Recorre el mundo, paso a paso</h1>
         <p className="lead">
-          Inicia sesión con tu cuenta de Google para guardar tu progreso en cada ruta.
+          Inicia sesión con tu cuenta de Google para guardar tu progreso en cada
+          ruta.
         </p>
 
         {(authError || error) && (
@@ -117,10 +130,15 @@ function App() {
           ) : (
             <>
               <p className="muted">
-                Aún no has iniciado sesión. Conecta tu cuenta para empezar a caminar.
+                Aún no has iniciado sesión. Conecta tu cuenta para empezar a
+                caminar.
               </p>
               <button type="button" className="btn btn-google" onClick={login}>
-                <svg viewBox="0 0 48 48" className="google-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 48 48"
+                  className="google-icon"
+                  aria-hidden="true"
+                >
                   <path
                     fill="#EA4335"
                     d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.16C12.43 13.72 17.74 9.5 24 9.5z"
