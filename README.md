@@ -90,10 +90,11 @@ docker compose up -d --build
 
 Si ya tenías el volumen `db_data` creado, el backend añade al arrancar las
 columnas nuevas de `users` (`email`, `name`, `avatar_url` y los tokens de Google
-Health) y asegura las tablas `routes` y `user_routes` de forma idempotente, así
-que no es necesario borrar la base de datos. El catálogo inicial de rutas sigue
-cargándose desde `db/init/02_seed_routes.sql`; si el volumen ya existía, esas
-filas deberían estar presentes y el listado las devolverá sin más pasos.
+Health) y asegura las tablas `routes`, `user_routes` y `daily_activity` de forma
+idempotente, así que no es necesario borrar la base de datos. El catálogo
+inicial de rutas sigue cargándose desde `db/init/02_seed_routes.sql`; si el
+volumen ya existía, esas filas deberían estar presentes y el listado las
+devolverá sin más pasos.
 
 ### Endpoints
 
@@ -106,6 +107,7 @@ filas deberían estar presentes y el listado las devolverá sin más pasos.
 | `POST` | `/api/auth/logout` | Elimina la cookie de sesión |
 | `GET` | `/api/health/summary` | Devuelve los pasos y la distancia de los últimos 7 días (requiere sesión) |
 | `GET` | `/api/routes` | Lista las rutas disponibles sin el trazado GeoJSON |
+| `GET` | `/api/routes/progress` | Devuelve el progreso de la ruta actual y sincroniza los pasos (requiere sesión) |
 | `GET` | `/api/routes/:id` | Devuelve el detalle de una ruta, incluido su GeoJSON |
 | `POST` | `/api/routes/:id/select` | Inicia la ruta indicada para el usuario de la sesión (requiere sesión) |
 
@@ -120,6 +122,25 @@ El catálogo puede consultarse sin sesión. Para marcar una ruta como activa hay
 que iniciar sesión: el botón envía `POST /api/routes/:id/select`. Si ya existe
 otra ruta en curso, el servidor responde `409` y la interfaz la señala como
 activa. La selección repetida de la misma ruta es idempotente.
+
+### Cálculo del progreso
+
+El endpoint `GET /api/routes/progress?today=YYYY-MM-DD` sincroniza los pasos de
+la ruta actual con Google Health y devuelve la distancia recorrida, la que
+falta y el porcentaje completado. La conversión es deliberadamente sencilla:
+se usa una zancada media de **0,70 m por paso**, de modo que 1 km equivale
+aproximadamente a 1.430 pasos.
+
+Los pasos se guardan por día en `daily_activity`, con una fila por ruta y
+fecha. La sincronización es incremental: parte del inicio de la ruta o de la
+última sincronización y hace `UPSERT`, así que repetir la consulta no duplica
+kilómetros. La distancia de la ruta se recalcula como la suma de sus días y se
+limita a la longitud total; al alcanzarla, la ruta pasa a `COMPLETED` y se
+registra la fecha de finalización.
+
+La sección **«Elige tu ruta»** muestra una barra con el progreso, los kilómetros
+recorridos y restantes y el total de pasos. Si Google Health no está disponible
+o falta autorización, el catálogo sigue funcionando y se explica el motivo.
 
 ### Middleware de autenticación
 
