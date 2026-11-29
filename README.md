@@ -17,6 +17,34 @@ a partir de sus `Dockerfile`; no están publicadas en ningún registro. Por eso 
 `docker-compose.yml` fija `pull_policy: never` y `--build` reconstruye las imágenes
 cuando cambia el código.
 
+## Tareas habituales (Makefiles)
+
+Hay un `Makefile` en la raíz y otro en `backend/` y `frontend/`. Ejecuta
+`make help` para ver todas las tareas disponibles.
+
+| Comando | Descripción |
+| --- | --- |
+| `make up` | Levanta el stack y reconstruye las imágenes |
+| `make start` / `make down` | Levanta sin reconstruir / para y elimina contenedores |
+| `make build` | Construye las imágenes Docker |
+| `make logs` | Sigue los logs (`make logs SERVICE=backend`) |
+| `make ps` | Estado de los servicios |
+| `make db-shell` | Abre `psql` en el contenedor de PostgreSQL |
+| `make db-reset` | Recrea la base de datos (borra los datos) |
+| `make test` | Tests unitarios de backend y frontend |
+| `make lint` | Linters de backend (`golangci-lint`/`go vet`) y frontend (ESLint) |
+| `make fmt` | Formatea con `gofmt` y Prettier |
+| `make check` | Formato + linters + tests (ideal antes de commitear) |
+| `make install` | Instala dependencias de Go y npm |
+| `make dev-backend` / `make dev-frontend` | Ejecuta cada servicio en local |
+
+`golangci-lint` es opcional: si no está instalado, `make lint` usa `go vet`.
+Para instalarlo:
+
+```bash
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+```
+
 ## Autenticación con Google
 
 El backend implementa el flujo OAuth 2.0 (con PKCE y `state`) contra Google y
@@ -66,7 +94,64 @@ así que no es necesario borrar la base de datos.
 | `GET` | `/api/auth/google/login` | Redirige a Google para iniciar sesión |
 | `GET` | `/api/auth/google/callback` | Callback de Google; crea la sesión |
 | `GET` | `/api/auth/me` | Devuelve el usuario de la sesión (401 si no hay) |
+| `GET` | `/api/auth/verify` | Comprueba la sesión y devuelve la cuenta (401 si no es válida) |
 | `POST` | `/api/auth/logout` | Elimina la cookie de sesión |
+
+### Middleware de autenticación
+
+[`backend/middleware.go`](backend/middleware.go) define `RequireAuth`, un
+middleware reutilizable de Gin que protege cualquier ruta. Para cada petición:
+
+1. Lee la cookie de sesión `vh_session`.
+2. Valida la firma, el algoritmo (`HS256`), la caducidad y el identificador del
+   usuario del JWT.
+3. Comprueba en la base de datos que la cuenta sigue existiendo, de modo que una
+   cuenta eliminada no pueda seguir usando una sesión antigua.
+
+Si la sesión es válida deja el usuario en el contexto de Gin y continúa; si no,
+responde `401`. Los errores de base de datos se devuelven como `500`.
+
+El endpoint `/api/auth/verify` usa ese middleware y sirve para comprobar desde el
+frontend o con `curl` que la sesión es válida:
+
+```bash
+curl -i http://localhost:8080/api/auth/verify --cookie "vh_session=..."
+```
+
+Respuesta válida:
+
+```json
+{
+  "authenticated": true,
+  "user": {
+    "id": 1,
+    "email": "hiker@example.com",
+    "name": "Hiker",
+    "avatarUrl": "https://..."
+  }
+}
+```
+
+Los tests unitarios del middleware y del endpoint están en
+[`backend/middleware_test.go`](backend/middleware_test.go) y se ejecutan con:
+
+```bash
+cd backend
+go test ./...
+```
+
+### Comprobación desde la interfaz
+
+La pantalla principal incluye el panel **«Comprobación del middleware»**, que
+llama a `GET /api/auth/verify` con las cookies de la sesión y muestra el
+resultado:
+
+- Con sesión iniciada: `200` y los datos de la cuenta.
+- Sin sesión o con una cuenta eliminada: `401` con el mensaje del servidor.
+
+Para probar el caso no autorizado, pulsa **Cerrar sesión** y después
+**Comprobar sesión en el servidor**.
+
 
 El frontend consume `/api/...` a través de nginx (`frontend/nginx.conf`) en
 Docker y del proxy de Vite (`frontend/vite.config.ts`) con `npm run dev`, de

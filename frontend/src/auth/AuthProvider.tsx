@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AuthContext } from './context'
-import type { User } from './context'
+import type { SessionVerification, User } from './context'
 
 const ME_ENDPOINT = '/api/auth/me'
 const LOGOUT_ENDPOINT = '/api/auth/logout'
 const LOGIN_ENDPOINT = '/api/auth/google/login'
+const VERIFY_ENDPOINT = '/api/auth/verify'
+
+// Extrae el mensaje de error que devuelve el backend. Si el cuerpo no es
+// JSON, usa el código HTTP como texto de respaldo.
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as { error?: string }
+    if (data.error) {
+      return data.error
+    }
+  } catch {
+    // El cuerpo no era JSON; se usa el mensaje de respaldo.
+  }
+
+  return `El servidor respondió ${response.status}.`
+}
 
 // Consulta la sesión actual. Devuelve null si no hay sesión (401).
 async function fetchCurrentUser(): Promise<User | null> {
@@ -83,9 +99,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // Llama al endpoint protegido /api/auth/verify para comprobar desde la UI
+  // que el middleware del servidor acepta la sesión actual.
+  const verify = useCallback(async (): Promise<SessionVerification> => {
+    try {
+      const response = await fetch(VERIFY_ENDPOINT, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      })
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          setUser(null)
+        }
+        return {
+          ok: false,
+          status: response.status,
+          error: await readErrorMessage(response),
+        }
+      }
+
+      const data = (await response.json()) as {
+        authenticated: boolean
+        user: User
+      }
+      setUser(data.user)
+      return { ok: true, status: response.status, user: data.user }
+    } catch (err) {
+      console.error('No se pudo verificar la sesión', err)
+      return {
+        ok: false,
+        status: 0,
+        error: 'No se pudo contactar con el servidor.',
+      }
+    }
+  }, [])
+
   const value = useMemo(
-    () => ({ user, loading, error, login, logout, refresh }),
-    [user, loading, error, login, logout, refresh],
+    () => ({ user, loading, error, login, logout, refresh, verify }),
+    [user, loading, error, login, logout, refresh, verify],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

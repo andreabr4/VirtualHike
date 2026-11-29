@@ -14,7 +14,7 @@ import (
 func newTestApp() *App {
 	gin.SetMode(gin.TestMode)
 
-	return newApp(Config{
+	app := newApp(Config{
 		GoogleClientID:     "test-client-id",
 		GoogleClientSecret: "test-client-secret",
 		GoogleRedirectURL:  "http://localhost:3000/api/auth/google/callback",
@@ -22,6 +22,11 @@ func newTestApp() *App {
 		SessionSecret:      "test-session-secret",
 		SessionTTL:         time.Hour,
 	}, nil)
+	// El middleware comprueba la cuenta en el almacén; en los tests usamos
+	// un doble en memoria en lugar de PostgreSQL.
+	app.users = newFakeUserStore()
+
+	return app
 }
 
 func TestGoogleLoginRedirectsWithStateAndPKCE(t *testing.T) {

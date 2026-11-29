@@ -41,6 +41,7 @@ func main() {
 		auth.GET("/google/login", app.handleGoogleLogin)
 		auth.GET("/google/callback", app.handleGoogleCallback)
 		auth.GET("/me", app.requireAuth(), app.handleMe)
+		auth.GET("/verify", app.requireAuth(), app.handleVerifySession)
 		auth.POST("/logout", app.handleLogout)
 	}
 
