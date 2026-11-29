@@ -28,6 +28,31 @@ type SelectResponse = {
   error?: string
 }
 
+type ProgressDay = {
+  date: string
+  steps: number
+  distanceKm: number
+}
+
+type RouteProgressData = {
+  available: boolean
+  reason?: string
+  message?: string
+  detail?: string
+  linkLabel?: string
+  linkUrl?: string
+  route?: RouteSummary
+  userRoute?: UserRoute
+  totalDistanceKm: number
+  distanceWalkedKm: number
+  remainingDistanceKm: number
+  progressPercent: number
+  totalSteps: number
+  startDate?: string
+  endDate?: string
+  days?: ProgressDay[]
+}
+
 const ROUTES_ENDPOINT = '/api/routes'
 
 const CONTINENT_LABELS: Record<string, string> = {
@@ -41,9 +66,22 @@ const CONTINENT_LABELS: Record<string, string> = {
 const distanceFormat = new Intl.NumberFormat('es-ES', {
   maximumFractionDigits: 2,
 })
+const integerFormat = new Intl.NumberFormat('es-ES')
+const percentFormat = new Intl.NumberFormat('es-ES', {
+  maximumFractionDigits: 0,
+})
 
 function continentLabel(continent: string): string {
   return CONTINENT_LABELS[continent] ?? continent
+}
+
+// Google Health agrupa los pasos por día natural, así que el progreso se pide
+// con la fecha civil del navegador y no con la del servidor.
+function localToday(): string {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
 }
 
 async function readErrorMessage(response: Response): Promise<string> {
@@ -90,6 +128,25 @@ async function fetchRouteDetail(
   return data.route
 }
 
+async function fetchRouteProgress(
+  signal?: AbortSignal,
+): Promise<RouteProgressData> {
+  const response = await fetch(
+    `${ROUTES_ENDPOINT}/progress?today=${localToday()}`,
+    {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      signal,
+    },
+  )
+
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response))
+  }
+
+  return (await response.json()) as RouteProgressData
+}
+
 // Catálogo de rutas: permite comparar los cinco recorridos, ver una vista
 // previa del trazado y marcar uno como ruta activa. El listado es público; la
 // selección exige una sesión iniciada.
@@ -107,12 +164,58 @@ export function RoutesSection() {
   const [detailReloadKey, setDetailReloadKey] = useState(0)
 
   const [activeRouteId, setActiveRouteId] = useState<number | null>(null)
+  const [activeRouteStatus, setActiveRouteStatus] = useState<string | null>(
+    null,
+  )
   const [selectingId, setSelectingId] = useState<number | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  const [progress, setProgress] = useState<RouteProgressData | null>(null)
+  const [loadingProgress, setLoadingProgress] = useState(true)
+  const [progressError, setProgressError] = useState<string | null>(null)
+  const [progressReloadKey, setProgressReloadKey] = useState(0)
+
+  const userID = user?.id
+
   // El componente se monta de nuevo al cambiar de cuenta (ver App.tsx), de
   // modo que el estado de la ruta activa no se mezcla entre usuarios.
+
+  useEffect(() => {
+    if (!userID) return
+
+    const controller = new AbortController()
+
+    fetchRouteProgress(controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        setProgress(data)
+        setProgressError(null)
+
+        if (data.available && data.userRoute) {
+          setActiveRouteId(data.userRoute.routeId)
+          setActiveRouteStatus(data.userRoute.status)
+        } else if (data.reason === 'no_active_route') {
+          setActiveRouteId(null)
+          setActiveRouteStatus(null)
+        }
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        console.error('No se pudo cargar el progreso de la ruta', err)
+        setProgress(null)
+        setProgressError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo cargar el progreso de la ruta.',
+        )
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingProgress(false)
+      })
+
+    return () => controller.abort()
+  }, [userID, progressReloadKey])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -217,9 +320,11 @@ export function RoutesSection() {
 
       if (response.ok && data?.userRoute) {
         setActiveRouteId(data.userRoute.routeId)
+        setActiveRouteStatus(data.userRoute.status)
         setMessage(
           `Has elegido «${route.name}». La ruta queda marcada como activa.`,
         )
+        setProgressReloadKey((key) => key + 1)
         return
       }
 
@@ -228,6 +333,7 @@ export function RoutesSection() {
           setActiveRouteId(data.activeRouteId)
         }
         setActionError(data?.error ?? 'Ya tienes una ruta en curso.')
+        setProgressReloadKey((key) => key + 1)
         return
       }
 
@@ -242,6 +348,17 @@ export function RoutesSection() {
 
   const selectedSummary = routes.find((route) => route.id === selectedId)
   const activeRoute = routes.find((route) => route.id === activeRouteId)
+  const activeCompleted = activeRouteStatus === 'COMPLETED'
+  const showProgress = Boolean(
+    user &&
+    (loadingProgress ||
+      progressError ||
+      (progress &&
+        (progress.available || progress.reason !== 'no_active_route'))),
+  )
+  const progressPercent = progress
+    ? Math.min(100, Math.max(0, progress.progressPercent))
+    : 0
 
   return (
     <section className="routes-card" aria-labelledby="routes-title">
@@ -255,10 +372,97 @@ export function RoutesSection() {
         </div>
         {activeRoute && (
           <span className="routes-active-badge">
-            En curso: {activeRoute.name}
+            {activeCompleted ? 'Completada' : 'En curso'}: {activeRoute.name}
           </span>
         )}
       </div>
+
+      {showProgress && (
+        <div className="route-progress">
+          {loadingProgress && (
+            <p className="routes-loading muted" role="status">
+              Calculando tu progreso con Google Health…
+            </p>
+          )}
+
+          {!loadingProgress && progressError && (
+            <p className="routes-message routes-error" role="alert">
+              {progressError}
+            </p>
+          )}
+
+          {!loadingProgress &&
+            !progressError &&
+            progress?.available &&
+            progress.route && (
+              <>
+                <div className="route-progress-head">
+                  <div>
+                    <p className="route-progress-name">{progress.route.name}</p>
+                    <p className="route-progress-status muted">
+                      {activeCompleted ? 'Ruta completada' : 'Ruta en curso'}
+                    </p>
+                  </div>
+                  <span className="route-progress-percent">
+                    {percentFormat.format(progressPercent)}%
+                  </span>
+                </div>
+
+                <div
+                  className="route-progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(progressPercent)}
+                  aria-label={`Progreso en ${progress.route.name}`}
+                >
+                  <span style={{ width: `${progressPercent}%` }} />
+                </div>
+
+                <div className="route-progress-stats">
+                  <span>
+                    <strong>
+                      {distanceFormat.format(progress.distanceWalkedKm)}
+                    </strong>{' '}
+                    km recorridos
+                  </span>
+                  <span>
+                    <strong>
+                      {distanceFormat.format(progress.remainingDistanceKm)}
+                    </strong>{' '}
+                    km restantes
+                  </span>
+                  <span>
+                    <strong>{integerFormat.format(progress.totalSteps)}</strong>{' '}
+                    pasos
+                  </span>
+                </div>
+
+                {activeCompleted && (
+                  <p className="routes-note muted">
+                    Has completado esta ruta. Ya puedes elegir otro recorrido.
+                  </p>
+                )}
+              </>
+            )}
+
+          {!loadingProgress &&
+            !progressError &&
+            progress &&
+            !progress.available &&
+            progress.reason !== 'no_active_route' && (
+              <p className="routes-note muted">
+                {progress.message ??
+                  'No se pudo calcular el progreso con Google Health.'}{' '}
+                {progress.linkUrl && (
+                  <a href={progress.linkUrl} target="_blank" rel="noreferrer">
+                    {progress.linkLabel ?? 'Más información'}
+                  </a>
+                )}
+              </p>
+            )}
+        </div>
+      )}
 
       {loadingList && (
         <p className="routes-loading muted" role="status">
@@ -302,7 +506,9 @@ export function RoutesSection() {
                       {distanceFormat.format(route.totalDistanceKm)} km
                     </span>
                     {active && (
-                      <span className="routes-item-badge">Ruta en curso</span>
+                      <span className="routes-item-badge">
+                        {activeCompleted ? 'Ruta completada' : 'Ruta en curso'}
+                      </span>
                     )}
                   </button>
                 </li>
@@ -369,7 +575,7 @@ export function RoutesSection() {
                     </button>
                   ) : activeRouteId === detail.id ? (
                     <button type="button" className="btn btn-ghost" disabled>
-                      Ruta en curso
+                      {activeCompleted ? 'Ruta completada' : 'Ruta en curso'}
                     </button>
                   ) : (
                     <button
@@ -385,12 +591,14 @@ export function RoutesSection() {
                   )}
                 </div>
 
-                {activeRoute && activeRoute.id !== detail.id && (
-                  <p className="routes-note muted">
-                    Ahora mismo tienes «{activeRoute.name}» en curso. Sólo puede
-                    haber una ruta activa cada vez.
-                  </p>
-                )}
+                {activeRoute &&
+                  activeRoute.id !== detail.id &&
+                  !activeCompleted && (
+                    <p className="routes-note muted">
+                      Ahora mismo tienes «{activeRoute.name}» en curso. Sólo
+                      puede haber una ruta activa cada vez.
+                    </p>
+                  )}
               </>
             )}
 
