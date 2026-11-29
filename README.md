@@ -17,6 +17,34 @@ a partir de sus `Dockerfile`; no están publicadas en ningún registro. Por eso 
 `docker-compose.yml` fija `pull_policy: never` y `--build` reconstruye las imágenes
 cuando cambia el código.
 
+## Tareas habituales (Makefiles)
+
+Hay un `Makefile` en la raíz y otro en `backend/` y `frontend/`. Ejecuta
+`make help` para ver todas las tareas disponibles.
+
+| Comando | Descripción |
+| --- | --- |
+| `make up` | Levanta el stack y reconstruye las imágenes |
+| `make start` / `make down` | Levanta sin reconstruir / para y elimina contenedores |
+| `make build` | Construye las imágenes Docker |
+| `make logs` | Sigue los logs (`make logs SERVICE=backend`) |
+| `make ps` | Estado de los servicios |
+| `make db-shell` | Abre `psql` en el contenedor de PostgreSQL |
+| `make db-reset` | Recrea la base de datos (borra los datos) |
+| `make test` | Tests unitarios de backend y frontend |
+| `make lint` | Linters de backend (`golangci-lint`/`go vet`) y frontend (ESLint) |
+| `make fmt` | Formatea con `gofmt` y Prettier |
+| `make check` | Formato + linters + tests (ideal antes de commitear) |
+| `make install` | Instala dependencias de Go y npm |
+| `make dev-backend` / `make dev-frontend` | Ejecuta cada servicio en local |
+
+`golangci-lint` es opcional: si no está instalado, `make lint` usa `go vet`.
+Para instalarlo:
+
+```bash
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+```
+
 ## Autenticación con Google
 
 El backend implementa el flujo OAuth 2.0 (con PKCE y `state`) contra Google y
