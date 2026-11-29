@@ -90,7 +90,10 @@ docker compose up -d --build
 
 Si ya tenías el volumen `db_data` creado, el backend añade al arrancar las
 columnas nuevas de `users` (`email`, `name`, `avatar_url` y los tokens de Google
-Health) de forma idempotente, así que no es necesario borrar la base de datos.
+Health) y asegura las tablas `routes` y `user_routes` de forma idempotente, así
+que no es necesario borrar la base de datos. El catálogo inicial de rutas sigue
+cargándose desde `db/init/02_seed_routes.sql`; si el volumen ya existía, esas
+filas deberían estar presentes y el listado las devolverá sin más pasos.
 
 ### Endpoints
 
@@ -102,6 +105,21 @@ Health) de forma idempotente, así que no es necesario borrar la base de datos.
 | `GET` | `/api/auth/verify` | Comprueba la sesión y devuelve la cuenta (401 si no es válida) |
 | `POST` | `/api/auth/logout` | Elimina la cookie de sesión |
 | `GET` | `/api/health/summary` | Devuelve los pasos y la distancia de los últimos 7 días (requiere sesión) |
+| `GET` | `/api/routes` | Lista las rutas disponibles sin el trazado GeoJSON |
+| `GET` | `/api/routes/:id` | Devuelve el detalle de una ruta, incluido su GeoJSON |
+| `POST` | `/api/routes/:id/select` | Inicia la ruta indicada para el usuario de la sesión (requiere sesión) |
+
+### Catálogo de rutas en el frontend
+
+La página principal incluye la sección **«Elige tu ruta»**, que carga el listado
+desde `GET /api/routes` y permite comparar los cinco recorridos. Al seleccionar
+uno se consulta su detalle y se dibuja una vista previa del trazado a partir del
+GeoJSON con SVG, sin cargar todavía la librería de mapas.
+
+El catálogo puede consultarse sin sesión. Para marcar una ruta como activa hay
+que iniciar sesión: el botón envía `POST /api/routes/:id/select`. Si ya existe
+otra ruta en curso, el servidor responde `409` y la interfaz la señala como
+activa. La selección repetida de la misma ruta es idempotente.
 
 ### Middleware de autenticación
 
