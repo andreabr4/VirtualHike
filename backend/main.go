@@ -43,6 +43,9 @@ func main() {
 		auth.GET("/me", app.requireAuth(), app.handleMe)
 		auth.GET("/verify", app.requireAuth(), app.handleVerifySession)
 		auth.POST("/logout", app.handleLogout)
+
+		health := api.Group("/health")
+		health.GET("/summary", app.requireAuth(), app.handleHealthSummary)
 	}
 
 	if err := router.Run(":" + cfg.Port); err != nil {

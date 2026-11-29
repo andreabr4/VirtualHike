@@ -6,6 +6,7 @@ import type { SessionVerification, User } from './context'
 const ME_ENDPOINT = '/api/auth/me'
 const LOGOUT_ENDPOINT = '/api/auth/logout'
 const LOGIN_ENDPOINT = '/api/auth/google/login'
+const RECONNECT_ENDPOINT = '/api/auth/google/login?force=1'
 const VERIFY_ENDPOINT = '/api/auth/verify'
 
 // Extrae el mensaje de error que devuelve el backend. Si el cuerpo no es
@@ -88,6 +89,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.assign(LOGIN_ENDPOINT)
   }, [])
 
+  // Fuerza de nuevo la pantalla de consentimiento de Google. Se usa cuando
+  // el usuario ha revocado el acceso a Google Health o no concedió el
+  // permiso de actividad en el primer inicio de sesión.
+  const reconnect = useCallback(() => {
+    window.location.assign(RECONNECT_ENDPOINT)
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await fetch(LOGOUT_ENDPOINT, {
@@ -136,8 +144,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, loading, error, login, logout, refresh, verify }),
-    [user, loading, error, login, logout, refresh, verify],
+    () => ({ user, loading, error, login, reconnect, logout, refresh, verify }),
+    [user, loading, error, login, reconnect, logout, refresh, verify],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

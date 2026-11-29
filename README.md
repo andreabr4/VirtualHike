@@ -56,7 +56,12 @@ mantiene la sesión en una cookie `HttpOnly` firmada con JWT.
 2. Configura la pantalla de consentimiento (*OAuth consent screen*) como
    **External** y añade tu cuenta como *test user* mientras la app esté en modo
    pruebas.
-3. En **Credentials → Create credentials → OAuth client ID**, elige
+3. En **APIs & Services → Library**, habilita **Google Health API**.
+4. En la pantalla de consentimiento, abre **Data Access** y añade el permiso
+   `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`.
+   Es el scope de sólo lectura que usa VirtualHike para consultar pasos y
+   distancia.
+5. En **Credentials → Create credentials → OAuth client ID**, elige
    **Web application** y registra:
    - *Authorized JavaScript origins*: `http://localhost:3000`
    - *Authorized redirect URIs*: `http://localhost:3000/api/auth/google/callback`
@@ -84,8 +89,8 @@ docker compose up -d --build
 ```
 
 Si ya tenías el volumen `db_data` creado, el backend añade al arrancar las
-columnas nuevas de `users` (`email`, `name`, `avatar_url`) de forma idempotente,
-así que no es necesario borrar la base de datos.
+columnas nuevas de `users` (`email`, `name`, `avatar_url` y los tokens de Google
+Health) de forma idempotente, así que no es necesario borrar la base de datos.
 
 ### Endpoints
 
@@ -96,6 +101,7 @@ así que no es necesario borrar la base de datos.
 | `GET` | `/api/auth/me` | Devuelve el usuario de la sesión (401 si no hay) |
 | `GET` | `/api/auth/verify` | Comprueba la sesión y devuelve la cuenta (401 si no es válida) |
 | `POST` | `/api/auth/logout` | Elimina la cookie de sesión |
+| `GET` | `/api/health/summary` | Devuelve los pasos y la distancia de los últimos 7 días (requiere sesión) |
 
 ### Middleware de autenticación
 
@@ -152,6 +158,35 @@ resultado:
 Para probar el caso no autorizado, pulsa **Cerrar sesión** y después
 **Comprobar sesión en el servidor**.
 
+### Datos de Google Health
+
+El inicio de sesión pide el scope de sólo lectura
+`googlehealth.activity_and_fitness.readonly` y usa `access_type=offline`, de
+modo que Google devuelve un `refresh_token` que permite consultar la actividad
+sin que el usuario tenga que estar delante. El backend guarda el token de
+acceso, el de refresco y su caducidad en la tabla `users`; esos valores nunca
+salen en las respuestas HTTP.
+
+La tarjeta **«Tu actividad en Google Health»** aparece cuando hay sesión
+iniciada. Consulta `GET /api/health/summary?today=YYYY-MM-DD` con la fecha civil
+del navegador y muestra:
+
+- los pasos y la distancia acumulados en los últimos siete días;
+- una barra por día y el total de pasos de hoy;
+- un aviso con un enlace de vinculación si la cuenta de Google todavía no está
+  asociada a Google Health;
+- un botón para volver a autorizar con Google si el permiso se ha revocado o no
+  se concedió al iniciar sesión.
+
+Ese botón navega a `/api/auth/google/login?force=1`, que fuerza de nuevo la
+pantalla de consentimiento y emite un `refresh_token` nuevo. El endpoint
+`/api/health/summary` devuelve `200` con `available: false` y un `reason`
+(`reauth_required`, `account_not_linked` o `scope_missing`) cuando no puede
+mostrar datos; los fallos de comunicación con Google se devuelven como `502`.
+
+Los tests de esta integración están en
+[`backend/health_test.go`](backend/health_test.go) y usan un servidor HTTP local
+para simular Google Health, por lo que no necesitan credenciales reales.
 
 El frontend consume `/api/...` a través de nginx (`frontend/nginx.conf`) en
 Docker y del proxy de Vite (`frontend/vite.config.ts`) con `npm run dev`, de

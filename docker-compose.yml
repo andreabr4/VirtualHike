@@ -42,6 +42,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-http://localhost:3000/api/auth/google/callback}
+      HEALTH_API_BASE_URL: ${HEALTH_API_BASE_URL:-https://health.googleapis.com/v4}
       SESSION_SECRET: ${SESSION_SECRET}
     ports:
       - "${BACKEND_PORT:-8080}:8080"

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import heroImg from './assets/hero.png'
 import { useAuth } from './auth/context'
 import { SessionCheck } from './auth/SessionCheck'
+import { HealthSummary } from './health/HealthSummary'
 import './auth.css'
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -161,6 +162,8 @@ function App() {
             </>
           )}
         </section>
+
+        <HealthSummary key={user?.id ?? 'guest'} />
 
         <SessionCheck />
       </main>

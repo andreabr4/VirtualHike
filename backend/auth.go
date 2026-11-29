@@ -27,22 +27,26 @@ const (
 )
 
 type App struct {
-	cfg   Config
-	db    *pgxpool.Pool
-	users UserStore
-	oauth *oauth2.Config
+	cfg        Config
+	db         *pgxpool.Pool
+	users      UserStore
+	tokens     TokenStore
+	oauth      *oauth2.Config
+	httpClient *http.Client
 }
 
 func newApp(cfg Config, db *pgxpool.Pool) *App {
 	return &App{
-		cfg:   cfg,
-		db:    db,
-		users: pgUserStore{db: db},
+		cfg:        cfg,
+		db:         db,
+		users:      pgUserStore{db: db},
+		tokens:     pgTokenStore{db: db},
+		httpClient: &http.Client{Timeout: 15 * time.Second},
 		oauth: &oauth2.Config{
 			ClientID:     cfg.GoogleClientID,
 			ClientSecret: cfg.GoogleClientSecret,
 			RedirectURL:  cfg.GoogleRedirectURL,
-			Scopes:       []string{"openid", "email", "profile"},
+			Scopes:       []string{"openid", "email", "profile", healthActivityScope},
 			Endpoint:     google.Endpoint,
 		},
 	}
@@ -63,11 +67,20 @@ func (a *App) handleGoogleLogin(c *gin.Context) {
 	a.setOAuthCookie(c, stateCookieName, state)
 	a.setOAuthCookie(c, verifierCookieName, verifier)
 
-	authURL := a.oauth.AuthCodeURL(
-		state,
+	authOptions := []oauth2.AuthCodeOption{
 		oauth2.S256ChallengeOption(verifier),
-		oauth2.AccessTypeOnline,
-	)
+		// offline permite obtener un refresh_token para consultar Google
+		// Health cuando el usuario no está navegando.
+		oauth2.AccessTypeOffline,
+	}
+	// Con force=1 se vuelve a mostrar el consentimiento y Google emite un
+	// refresh_token nuevo. Sirve para recuperar permisos revocados o
+	// conceder el acceso a Google Health en cuentas ya existentes.
+	if c.Query("force") == "1" {
+		authOptions = append(authOptions, oauth2.ApprovalForce)
+	}
+
+	authURL := a.oauth.AuthCodeURL(state, authOptions...)
 
 	c.Redirect(http.StatusTemporaryRedirect, authURL)
 }
@@ -109,6 +122,10 @@ func (a *App) handleGoogleCallback(c *gin.Context) {
 		return
 	}
 
+	if scopes, ok := token.Extra("scope").(string); ok && scopes != "" {
+		log.Printf("OAuth: scopes concedidos: %s", scopes)
+	}
+
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
 		log.Println("OAuth: Google no devolvió id_token")
@@ -144,6 +161,15 @@ func (a *App) handleGoogleCallback(c *gin.Context) {
 		log.Printf("OAuth: %v", err)
 		a.redirectAuthError(c, "server_error")
 		return
+	}
+
+	// Guardamos el token con el que se consultará Google Health. Un fallo
+	// aquí no impide iniciar sesión: el usuario podrá reconectarse desde la
+	// interfaz para volver a conceder el acceso.
+	if a.tokens != nil {
+		if err := a.tokens.SaveGoogleToken(ctx, user.ID, token); err != nil {
+			log.Printf("OAuth: no se pudieron guardar los tokens de Google Health: %v", err)
+		}
 	}
 
 	session, err := a.newSessionToken(user.ID)

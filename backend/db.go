@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/oauth2"
 )
 
 // User representa a un usuario autenticado mediante Google OAuth.
@@ -17,6 +18,12 @@ type User struct {
 	Email     string `json:"email"`
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatarUrl"`
+
+	// Tokens de Google Health. Nunca se serializan en las respuestas HTTP;
+	// sólo los usa el backend para consultar la API en nombre del usuario.
+	GoogleAccessToken  string     `json:"-"`
+	GoogleRefreshToken string     `json:"-"`
+	GoogleTokenExpiry  *time.Time `json:"-"`
 }
 
 func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
@@ -47,6 +54,9 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(255),
     name VARCHAR(255),
     avatar_url TEXT,
+    google_access_token TEXT,
+    google_refresh_token TEXT,
+    google_token_expiry TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 )`
 
@@ -58,10 +68,13 @@ CREATE TABLE IF NOT EXISTS users (
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS email VARCHAR(255),
     ADD COLUMN IF NOT EXISTS name VARCHAR(255),
-    ADD COLUMN IF NOT EXISTS avatar_url TEXT`
+    ADD COLUMN IF NOT EXISTS avatar_url TEXT,
+    ADD COLUMN IF NOT EXISTS google_access_token TEXT,
+    ADD COLUMN IF NOT EXISTS google_refresh_token TEXT,
+    ADD COLUMN IF NOT EXISTS google_token_expiry TIMESTAMP WITH TIME ZONE`
 
 	if _, err := pool.Exec(ctx, addProfileColumns); err != nil {
-		return fmt.Errorf("añadir columnas de perfil a users: %w", err)
+		return fmt.Errorf("añadir columnas de perfil y tokens a users: %w", err)
 	}
 
 	return nil
@@ -102,13 +115,15 @@ type pgUserStore struct {
 
 func (s pgUserStore) GetUserByID(ctx context.Context, id int64) (User, error) {
 	const query = `
-SELECT id, google_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avatar_url, '')
+SELECT id, google_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avatar_url, ''),
+       COALESCE(google_access_token, ''), COALESCE(google_refresh_token, ''), google_token_expiry
 FROM users
 WHERE id = $1`
 
 	var u User
 	err := s.db.QueryRow(ctx, query, id).
-		Scan(&u.ID, &u.GoogleID, &u.Email, &u.Name, &u.AvatarURL)
+		Scan(&u.ID, &u.GoogleID, &u.Email, &u.Name, &u.AvatarURL,
+			&u.GoogleAccessToken, &u.GoogleRefreshToken, &u.GoogleTokenExpiry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, err
 	}
@@ -117,4 +132,41 @@ WHERE id = $1`
 	}
 
 	return u, nil
+}
+
+// TokenStore guarda los tokens de Google Health asociados a una cuenta. Se
+// separa de UserStore para poder sustituirlo por un doble en los tests.
+type TokenStore interface {
+	SaveGoogleToken(ctx context.Context, userID int64, token *oauth2.Token) error
+}
+
+// pgTokenStore implementa TokenStore sobre PostgreSQL.
+type pgTokenStore struct {
+	db *pgxpool.Pool
+}
+
+func (s pgTokenStore) SaveGoogleToken(
+	ctx context.Context,
+	userID int64,
+	token *oauth2.Token,
+) error {
+	// Google sólo devuelve refresh_token la primera vez (o al forzar el
+	// consentimiento). Si no viene, se conserva el que ya tuviéramos.
+	const query = `
+UPDATE users
+SET google_access_token = $2,
+    google_refresh_token = COALESCE(NULLIF($3, ''), google_refresh_token),
+    google_token_expiry = $4
+WHERE id = $1`
+
+	var expiry *time.Time
+	if !token.Expiry.IsZero() {
+		expiry = &token.Expiry
+	}
+
+	if _, err := s.db.Exec(ctx, query, userID, token.AccessToken, token.RefreshToken, expiry); err != nil {
+		return fmt.Errorf("guardar tokens de Google Health: %w", err)
+	}
+
+	return nil
 }

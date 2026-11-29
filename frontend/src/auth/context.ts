@@ -16,6 +16,7 @@ export type AuthContextValue = {
   loading: boolean
   error: string | null
   login: () => void
+  reconnect: () => void
   logout: () => Promise<void>
   refresh: () => Promise<void>
   verify: () => Promise<SessionVerification>
