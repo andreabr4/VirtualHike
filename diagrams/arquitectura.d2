@@ -1,0 +1,65 @@
+# Arquitectura de VirtualHike.
+# Genera: make diagramas  ->  diagrams/build/arquitectura.svg
+title: |md
+  # VirtualHike · Arquitectura del sistema
+| {near: top-center}
+
+direction: right
+
+usuario: Usuario {shape: person}
+
+navegador: Navegador {
+  spa: SPA React 19 {
+    auth: AuthProvider
+    health: HealthSummary
+    rutas: RoutesSection
+  }
+}
+
+frontend: Contenedor frontend {
+  nginx: nginx :80 {
+    estaticos: Estáticos del SPA
+    proxy: Proxy /api/*
+  }
+}
+
+backend: Contenedor backend · Go + Gin :8080 {
+  handlers: |md
+    **Endpoints**
+
+    - `GET /api/auth/*`
+    - `GET /api/health/summary`
+    - `GET /api/routes/*`
+    - `GET /api/routes/progress`
+  | {
+    shape: rectangle
+  }
+  middleware: RequireAuth
+  oauth: Cliente OAuth 2.0 + PKCE
+  sync: Sincronización de pasos
+}
+
+db: |md
+  **PostgreSQL 17**
+
+  - `users`
+  - `routes`
+  - `user_routes`
+  - `daily_activity`
+| {
+  shape: cylinder
+}
+
+google: Google Cloud {
+  oauth: OAuth 2.0
+  health: Health API v4
+}
+
+usuario -> navegador.spa: navega
+navegador.spa -> frontend.nginx.proxy: HTTP · rutas relativas
+frontend.nginx.proxy -> backend.handlers: JSON + cookie vh_session
+backend.handlers -> db: SQL (pgx)
+backend.oauth -> google.oauth: code + verifier
+backend.sync -> google.health: REST · Bearer access_token
+navegador.spa -> google.oauth: redirección (consentimiento)
+google.oauth -> backend.handlers: callback ?code&state
