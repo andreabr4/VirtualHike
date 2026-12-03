@@ -31,6 +31,8 @@ type App struct {
 	db         *pgxpool.Pool
 	users      UserStore
 	tokens     TokenStore
+	routes     RouteStore
+	progress   ProgressStore
 	oauth      *oauth2.Config
 	httpClient *http.Client
 }
@@ -41,6 +43,8 @@ func newApp(cfg Config, db *pgxpool.Pool) *App {
 		db:         db,
 		users:      pgUserStore{db: db},
 		tokens:     pgTokenStore{db: db},
+		routes:     pgRouteStore{db: db},
+		progress:   pgRouteStore{db: db},
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 		oauth: &oauth2.Config{
 			ClientID:     cfg.GoogleClientID,

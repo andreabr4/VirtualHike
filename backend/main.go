@@ -46,6 +46,12 @@ func main() {
 
 		health := api.Group("/health")
 		health.GET("/summary", app.requireAuth(), app.handleHealthSummary)
+
+		routes := api.Group("/routes")
+		routes.GET("", app.handleListRoutes)
+		routes.GET("/progress", app.requireAuth(), app.handleRouteProgress)
+		routes.GET("/:id", app.handleRouteDetail)
+		routes.POST("/:id/select", app.requireAuth(), app.handleSelectRoute)
 	}
 
 	if err := router.Run(":" + cfg.Port); err != nil {
