@@ -19,6 +19,13 @@ svg: $(TARGETS) ## Genera los SVG que falten o estén desactualizados
 
 png: $(patsubst %.d2,$(OUT)/%.png,$(SOURCES)) ## Genera además una copia en PNG
 
+# arquitecturav2 se genera con Calibri 12 y tamaño real para Word.
+$(OUT)/arquitecturav2.svg: arquitecturav2.d2 render-arquitecturav2.sh | $(OUT)
+	./render-arquitecturav2.sh
+
+$(OUT)/arquitecturav2.png: $(OUT)/arquitecturav2.svg
+	@test -f $@ || ./render-arquitecturav2.sh
+
 $(OUT)/%.svg: %.d2 | $(OUT)
 	$(D2) --layout=$(LAYOUT) $< $@
 

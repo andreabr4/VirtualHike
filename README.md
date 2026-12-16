@@ -271,10 +271,10 @@ O usa `localhost:${POSTGRES_PORT}` con las credenciales del archivo `.env`.
 
 ## Diagramas
 
-La carpeta [`diagrams/`](diagrams/) contiene la fuente `.d2` del diagrama de
-arquitectura. Se renderiza con [D2](https://d2lang.com) (`d2 --version` para
-comprobar que está instalado) y el artefacto se genera en `diagrams/build/`, que
-no se versiona.
+La carpeta [`diagrams/`](diagrams/) contiene las fuentes `.d2` de los diagramas
+del proyecto (arquitectura, entidad-relación, modelo de datos y flujos). Se
+renderizan con [D2](https://d2lang.com) (`d2 --version` para comprobar que está
+instalado) y los artefactos se generan en `diagrams/build/`, que no se versiona.
 
 ```bash
 make diagramas                              # genera el SVG
@@ -282,4 +282,5 @@ make -C diagrams png                        # además, copia en PNG
 make diagramas-watch FILE=arquitectura.d2   # recompila al guardar
 ```
 
-Al añadir endpoints o servicios, revisa `diagrams/arquitectura.d2`.
+Al añadir endpoints, tablas o servicios, revisa el diagrama correspondiente en
+`diagrams/`.

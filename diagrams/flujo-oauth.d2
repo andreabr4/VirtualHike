@@ -1,0 +1,24 @@
+# Inicio de sesión con Google (OAuth 2.0 + PKCE).
+# Genera: make diagramas  ->  diagrams/build/flujo-oauth.svg
+shape: sequence-diagram
+
+usuario: Usuario
+spa: SPA (React)
+backend: Backend (Gin)
+google: Google
+
+usuario -> spa: pulsa «Conectar con Google», posiblemente con ?force=1
+spa -> backend: GET /api/auth/google/login
+backend -> backend: genera state y verifier PKCE
+backend -> spa: 302 a Google y cookies vh_oauth_state / vh_oauth_verifier
+spa -> google: /o/oauth2/v2/auth con scope health y access_type=offline
+google -> usuario: pantalla de consentimiento
+usuario -> google: acepta los permisos
+google -> backend: GET /api/auth/google/callback?code&state
+backend -> backend: valida state y canjea code + verifier
+backend -> google: POST /token
+google -> backend: access_token, refresh_token y expiración
+backend -> backend: upsert en users y guarda los tokens
+backend -> spa: 302 a APP_URL y cookie vh_session (JWT, HttpOnly, 7 días)
+spa -> backend: GET /api/auth/me con la cookie de sesión
+backend -> spa: datos públicos del usuario
