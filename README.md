@@ -116,8 +116,10 @@ devolverá sin más pasos.
 
 La página principal incluye la sección **«Elige tu ruta»**, que carga el listado
 desde `GET /api/routes` y permite comparar los cinco recorridos. Al seleccionar
-uno se consulta su detalle y se dibuja una vista previa del trazado a partir del
-GeoJSON con SVG, sin cargar todavía la librería de mapas.
+uno se consulta su detalle y se dibuja el trazado sobre un mapa con **D3.js**:
+`d3-geo` proyecta el GeoJSON, ajusta la vista al recorrido y genera las
+trayectorias SVG de la ruta, la retícula geográfica y los puntos de inicio y
+fin.
 
 El catálogo puede consultarse sin sesión. Para marcar una ruta como activa hay
 que iniciar sesión: el botón envía `POST /api/routes/:id/select`. Si ya existe

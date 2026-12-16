@@ -729,6 +729,17 @@ h1 {
   background: var(--accent-bg);
 }
 
+.routes-map-background {
+  fill: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+.routes-map-graticule {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
 .routes-preview-line {
   fill: none;
   stroke: var(--accent);
@@ -736,6 +747,20 @@ h1 {
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+}
+
+.routes-map-start,
+.routes-map-end {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.routes-map-start {
+  fill: var(--accent);
+}
+
+.routes-map-end {
+  fill: var(--text-h);
 }
 
 .routes-preview-empty {
