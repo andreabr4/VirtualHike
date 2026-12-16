@@ -1,0 +1,66 @@
+# Modelo de datos de VirtualHike (db/init/01_schema.sql).
+# Genera: make diagramas  ->  diagrams/build/modelo-datos.svg
+title: |md
+  # VirtualHike · Modelo de datos
+| {near: top-center}
+
+direction: right
+
+users: users {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  google_id: varchar {constraint: unique}
+  email: varchar
+  name: varchar
+  avatar_url: text
+  google_access_token: text
+  google_refresh_token: text
+  google_token_expiry: timestamptz
+  created_at: timestamptz
+}
+
+routes: routes {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  name: varchar
+  continent: varchar {constraint: unique}
+  description: text
+  total_distance_km: numeric
+  path_geojson: jsonb
+}
+
+user_routes: user_routes {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  user_id: integer {constraint: foreign-key}
+  route_id: integer {constraint: foreign-key}
+  status: varchar
+  distance_walked_km: numeric
+  started_at: timestamptz
+  completed_at: timestamptz
+  last_sync_at: timestamptz
+}
+
+daily_activity: daily_activity {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  user_route_id: integer {constraint: foreign-key}
+  activity_date: date
+  steps: integer
+  distance_km: numeric
+}
+
+users.id -> user_routes.user_id: 1 : N
+routes.id -> user_routes.route_id: 1 : N
+user_routes.id -> daily_activity.user_route_id: 1 : N
+
+nota: |md
+  **Reglas en la base de datos**
+
+  - `routes.continent` es único: 5 rutas, una por continente.
+  - El índice parcial `idx_one_active_route_per_user`
+    permite una sola ruta `IN_PROGRESS` por usuario.
+  - `daily_activity` es única por `(user_route_id, activity_date)`.
+| {shape: rectangle}
+
+nota -> user_routes: restricciones

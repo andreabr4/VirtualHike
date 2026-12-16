@@ -1,0 +1,98 @@
+# Diagrama entidad-relación de VirtualHike (db/init/01_schema.sql).
+# Genera: make diagramas  ->  diagrams/build/entidad-relacion.svg
+title: |md
+  # VirtualHike · Diagrama entidad-relación
+| {near: top-center}
+
+direction: right
+
+# ---------------------------------------------------------------
+# Entidades
+# ---------------------------------------------------------------
+
+users: Usuarios {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  google_id: varchar(255) {constraint: unique}
+  email: varchar(255)
+  name: varchar(255)
+  avatar_url: text
+  google_access_token: text
+  google_refresh_token: text
+  google_token_expiry: timestamptz
+  created_at: timestamptz
+}
+
+routes: Rutas {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  name: varchar(150)
+  continent: varchar(50) {constraint: unique}
+  description: text
+  total_distance_km: numeric(8,2)
+  path_geojson: jsonb
+}
+
+user_routes: Progreso del usuario {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  user_id: integer {constraint: foreign-key}
+  route_id: integer {constraint: foreign-key}
+  status: varchar(20)
+  distance_walked_km: numeric(8,2)
+  started_at: timestamptz
+  completed_at: timestamptz
+  last_sync_at: timestamptz
+}
+
+daily_activity: Actividad diaria {
+  shape: sql-table
+  id: serial {constraint: primary-key}
+  user_route_id: integer {constraint: foreign-key}
+  activity_date: date {constraint: unique}
+  steps: integer
+  distance_km: numeric(8,2)
+}
+
+# ---------------------------------------------------------------
+# Relaciones (con cardinalidad)
+# ---------------------------------------------------------------
+
+users.id -> user_routes.user_id: {
+  source-arrowhead: {shape: circle; label: "1"}
+  target-arrowhead: {shape: arrow; label: "N"}
+}
+routes.id -> user_routes.route_id: {
+  source-arrowhead: {shape: circle; label: "1"}
+  target-arrowhead: {shape: arrow; label: "N"}
+}
+user_routes.id -> daily_activity.user_route_id: {
+  source-arrowhead: {shape: circle; label: "1"}
+  target-arrowhead: {shape: arrow; label: "N"}
+}
+
+# ---------------------------------------------------------------
+# Leyenda y reglas de negocio (sin conexiones para no cruzar líneas)
+# ---------------------------------------------------------------
+
+leyenda: |md
+  **Leyenda**
+
+  - **PK**: clave primaria.
+  - **FK**: clave foránea.
+  - **UNQ**: valor único.
+  - **1** y **N** en los extremos de cada línea indican la
+    cardinalidad: uno a muchos.
+  - Las flechas van de la clave primaria a la clave foránea.
+
+  **Reglas de la base de datos**
+
+  - `routes.continent` es único: hay 5 rutas, una por
+    continente.
+  - El índice parcial `idx_one_active_route_per_user`
+    impide más de una ruta `IN_PROGRESS` por usuario.
+  - `daily_activity` es única por `(user_route_id,
+    activity_date)`.
+  - Al borrar un usuario se eliminan en cascada sus
+    progresos y su actividad.
+| {shape: rectangle; near: top-right}

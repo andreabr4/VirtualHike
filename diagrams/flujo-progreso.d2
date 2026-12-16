@@ -1,0 +1,21 @@
+# Cálculo del avance de la ruta a partir de los pasos reales.
+# Genera: make diagramas  ->  diagrams/build/flujo-progreso.svg
+shape: sequence-diagram
+
+movil: Móvil · Health Connect
+google: Google Health API
+backend: Backend (Gin)
+db: PostgreSQL
+spa: SPA (React)
+
+movil -> google: sincroniza los pasos diarios
+spa -> backend: GET /api/routes/progress con la cookie vh_session
+backend -> backend: RequireAuth valida la sesión
+backend -> db: lee last_sync_at de user_routes
+backend -> google: daily roll-up de steps desde last_sync_at
+google -> backend: pasos del periodo
+backend -> backend: distancia = pasos × 0,70 m (redondeada)
+backend -> db: upsert en daily_activity
+backend -> db: suma distance_km y lee total_distance_km
+backend -> db: actualiza distance_walked_km y estado
+backend -> spa: JSON con porcentaje y días

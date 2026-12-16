@@ -6,7 +6,7 @@ SERVICE ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help env build build-nc build-backend build-frontend up start down stop restart logs logs-db logs-backend logs-frontend ps config db-shell db-reset install test test-backend test-frontend test-cover lint lint-backend lint-frontend fmt fmt-check check dev-backend dev-frontend clean clean-all
+.PHONY: help env build build-nc build-backend build-frontend up start down stop restart logs logs-db logs-backend logs-frontend ps config db-shell db-reset install test test-backend test-frontend test-cover lint lint-backend lint-frontend fmt fmt-check check dev-backend dev-frontend diagramas diagramas-watch clean clean-all
 
 help: ## Muestra las tareas disponibles
 	@awk 'BEGIN {FS = ":.*?## "}; /^[a-zA-Z0-9_-]+:.*?## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -119,6 +119,16 @@ fmt-check: ## Comprueba el formato sin modificar archivos
 	$(MAKE) -C frontend fmt-check
 
 check: fmt-check lint test ## Comprueba formato, linters y tests (ideal antes de commitear)
+
+# ---------------------------------------------------------------------------
+# Diagramas (D2)
+# ---------------------------------------------------------------------------
+
+diagramas: ## Genera los diagramas D2 en diagrams/build/
+	$(MAKE) -C diagrams
+
+diagramas-watch: ## Recompila un diagrama al guardar (FILE=arquitectura.d2)
+	$(MAKE) -C diagrams watch FILE=$(or $(FILE),arquitectura.d2)
 
 # ---------------------------------------------------------------------------
 # Desarrollo local (sin Docker)
