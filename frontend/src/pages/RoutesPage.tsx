@@ -191,8 +191,8 @@ export function RoutesPage() {
         <div>
           <h2 id="routes-title">Elige tu ruta</h2>
           <p className="routes-subtitle muted">
-            Cinco recorridos, uno por continente. Consulta su trazado antes de
-            empezar.
+            Cinco recorridos, uno por continente. Solo puedes tener una ruta en
+            curso.
           </p>
         </div>
       </div>
@@ -307,6 +307,9 @@ export function RoutesPage() {
                 className={`route-card${active ? ' route-card-active' : ''}`}
               >
                 <div className="route-card-map">
+                  <span className="map-label" aria-hidden="true">
+                    MAPA
+                  </span>
                   {detail ? (
                     <RoutePreview
                       geojson={detail.pathGeoJson}

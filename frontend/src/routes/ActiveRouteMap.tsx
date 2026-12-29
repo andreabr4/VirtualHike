@@ -211,7 +211,7 @@ export function ActiveRouteMap({
         }
       : null
 
-  const legendY = ACTIVE_MAP_HEIGHT - 58
+  const legendY = ACTIVE_MAP_HEIGHT - 64
 
   return (
     <svg
@@ -322,21 +322,41 @@ export function ActiveRouteMap({
           className="active-route-legend-bg"
           x={24}
           y={legendY}
-          width={170}
-          height={38}
-          rx={6}
+          width={310}
+          height={44}
+          rx={10}
         />
-        <line
-          className="active-route-legend-line"
-          x1={42}
-          y1={legendY + 19}
-          x2={68}
-          y2={legendY + 19}
+        <circle
+          className="active-route-legend-dot-ring"
+          cx={46}
+          cy={legendY + 22}
+          r={8}
+        />
+        <circle
+          className="active-route-legend-dot"
+          cx={46}
+          cy={legendY + 22}
+          r={4}
         />
         <text
           className="active-route-legend-text"
-          x={78}
-          y={legendY + 19}
+          x={62}
+          y={legendY + 22}
+          dominantBaseline="central"
+        >
+          Tu avatar
+        </text>
+        <line
+          className="active-route-legend-line"
+          x1={160}
+          y1={legendY + 22}
+          x2={186}
+          y2={legendY + 22}
+        />
+        <text
+          className="active-route-legend-text"
+          x={196}
+          y={legendY + 22}
           dominantBaseline="central"
         >
           Ruta pendiente

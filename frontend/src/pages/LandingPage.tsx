@@ -24,6 +24,91 @@ const STEPS = [
 
 const CONTINENTS = ['África', 'América', 'Asia', 'Europa', 'Oceanía']
 
+function ContinentIcon({ index }: { index: number }) {
+  switch (index) {
+    case 0:
+      return (
+        <svg
+          className="continent-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m2 19 6-10 4 6 3-4 5 8H2Z" />
+        </svg>
+      )
+    case 1:
+      return (
+        <svg
+          className="continent-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3 6 11h4l-3 5h10l-3-5h4L12 3Z" />
+          <path d="M12 16v4" />
+        </svg>
+      )
+    case 2:
+      return (
+        <svg
+          className="continent-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="m15 9-2 4-4 2 2-4 4-2Z" />
+        </svg>
+      )
+    case 3:
+      return (
+        <svg
+          className="continent-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m3 19 6-10 4 6 3-4 5 8H3Z" />
+          <circle cx="17" cy="6" r="1.5" fill="currentColor" />
+        </svg>
+      )
+    default:
+      return (
+        <svg
+          className="continent-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 8c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+          <path d="M3 13c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+          <path d="M3 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+        </svg>
+      )
+  }
+}
+
 // Portada pública. Tras iniciar sesión, Google vuelve a "/" y esta pantalla
 // redirige al avance de la ruta activa.
 export function LandingPage({ authError }: { authError: string | null }) {
@@ -37,10 +122,10 @@ export function LandingPage({ authError }: { authError: string | null }) {
     <div className="landing-page">
       <section className="landing-hero" id="inicio">
         <div className="hero-copy">
-          <h1>Recorre el mundo, paso a paso</h1>
+          <h1>Tus pasos dibujan el mundo.</h1>
           <p className="lead">
-            Inicia sesión con tu cuenta de Google para guardar tu progreso en
-            cada ruta y convertir tus pasos diarios en kilómetros.
+            Virtual Hike convierte tu actividad diaria en un recorrido virtual
+            por cinco rutas emblemáticas, una por continente.
           </p>
 
           {(authError || error) && (
@@ -79,7 +164,7 @@ export function LandingPage({ authError }: { authError: string | null }) {
                   d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.46-9.88l-7.97 6.19C6.51 42.62 14.62 48 24 48z"
                 />
               </svg>
-              Continuar con Google
+              Entrar con Google
             </button>
           )}
         </div>
@@ -109,8 +194,11 @@ export function LandingPage({ authError }: { authError: string | null }) {
           Cinco continentes, cinco retos
         </p>
         <ul className="continents-list">
-          {CONTINENTS.map((continent) => (
-            <li key={continent}>{continent}</li>
+          {CONTINENTS.map((continent, index) => (
+            <li key={continent}>
+              <ContinentIcon index={index} />
+              <span>{continent}</span>
+            </li>
           ))}
         </ul>
       </section>

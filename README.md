@@ -286,3 +286,60 @@ make diagramas-watch FILE=arquitectura.d2   # recompila al guardar
 
 Al añadir endpoints, tablas o servicios, revisa el diagrama correspondiente en
 `diagrams/`.
+
+## Pantallas de la aplicación
+
+El frontend utiliza `react-router` y organiza la aplicación en cinco rutas
+independientes:
+
+| Ruta | Pantalla | Acceso |
+| --- | --- | --- |
+| `/` | Portada pública con presentación, pasos y mapa de ejemplo | Pública; redirige a `/ruta` si hay sesión |
+| `/rutas` | Catálogo de las cinco rutas, banda de ruta activa y tarjetas con mapa | Pública para consultar; las acciones requieren sesión |
+| `/ruta` | Mapa grande de la ruta activa con el avatar y el tramo recorrido | Requiere sesión |
+| `/estadisticas` | Resumen del reto actual, recorrido completo, actividad de los últimos 7 días y fechas | Requiere sesión |
+| `/completada` | Confirmación y resumen de una ruta terminada | Requiere sesión |
+
+Después de iniciar sesión con Google, el navegador vuelve a `/` y la portada
+redirige a `/ruta`, de modo que la primera pantalla que se muestra es la del
+avance de la ruta. Si la cuenta todavía no tiene ninguna ruta activa, `/ruta`
+ofrece un enlace al catálogo. Las pantallas protegidas comprueban la sesión en
+el cliente y redirigen a `/` cuando no es válida; el middleware del backend
+sigue siendo la última comprobación de seguridad.
+
+La navegación principal aparece en la cabecera cuando hay sesión iniciada, con
+enlaces a **Rutas** y **Estadísticas**, el avatar de la cuenta y el botón para
+cerrar sesión. Nginx y el servidor de desarrollo de Vite ya devuelven
+`index.html` para las rutas del SPA, por lo que se pueden abrir o recargar
+directamente.
+
+### Mapa de la ruta activa y avatar
+
+`frontend/src/routes/ActiveRouteMap.tsx` dibuja con D3.js el GeoJSON de la ruta
+activa, proyecta el trazado y coloca el avatar del usuario en el punto que
+corresponde a la distancia recorrida. La posición se calcula en el cliente
+recorriendo las coordenadas del GeoJSON con `geoDistance` y `geoInterpolate`, a
+partir de la fracción `distanceWalkedKm / totalDistanceKm`. El tramo completado
+se muestra como una línea continua y el pendiente como una línea discontinua.
+El avatar usa la imagen de Google de la cuenta y, si no está disponible, muestra
+las iniciales del usuario.
+
+Las utilidades geográficas compartidas con la vista previa están en
+`frontend/src/routes/routeGeometry.ts`. Las peticiones y los tipos de las rutas
+se concentran en `frontend/src/routes/api.ts`, y la carga del progreso en
+`frontend/src/routes/useRouteProgress.ts`.
+
+### Catálogo y estadísticas
+
+`frontend/src/pages/RoutesPage.tsx` muestra la banda de ruta en curso con su
+barra de progreso y las cinco rutas como tarjetas. Cada tarjeta pide su detalle
+para enseñar el trazado real y ofrece la acción correspondiente: iniciar
+sesión, seleccionar la ruta o continuar con la activa. La cuadrícula de tarjetas
+es responsive: tres columnas en escritorio con las dos últimas centradas en una
+segunda fila, dos columnas en pantallas medianas y una columna en móviles.
+
+La pantalla de estadísticas reutiliza los datos de `GET /api/routes/progress`
+(kilómetros recorridos y restantes, porcentaje, pasos, días con actividad y
+fechas) sin añadir endpoints nuevos. La pantalla de ruta completada se muestra
+cuando el estado de la ruta es `COMPLETED` y desde ella se puede elegir otra
+ruta o volver a las estadísticas.

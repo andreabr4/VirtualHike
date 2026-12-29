@@ -82,59 +82,73 @@ function AppLayout() {
   return (
     <div className="page">
       <header className="site-header">
-        <Link
-          className="brand"
-          to={user ? '/rutas' : '/'}
-          aria-label="VirtualHike, inicio"
-        >
-          <span className="brand-mark" aria-hidden="true">
-            ⛰
-          </span>
-          <span>VirtualHike</span>
-        </Link>
-
-        {user && (
-          <nav className="site-nav" aria-label="Navegación principal">
-            <NavLink
-              className={({ isActive }) =>
-                `site-nav-link${isActive ? ' site-nav-link-active' : ''}`
-              }
-              to="/rutas"
-            >
-              Rutas
-            </NavLink>
-            <NavLink
-              className={({ isActive }) =>
-                `site-nav-link${isActive ? ' site-nav-link-active' : ''}`
-              }
-              to="/estadisticas"
-            >
-              Estadísticas
-            </NavLink>
-            {user.avatarUrl ? (
-              <img
-                className="session-avatar"
-                src={user.avatarUrl}
-                alt={`Foto de perfil de ${user.name || user.email}`}
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <span
-                className="session-avatar session-avatar-fallback"
-                aria-hidden="true"
+        <div className="site-header-inner">
+          <Link
+            className="brand"
+            to={user ? '/rutas' : '/'}
+            aria-label="Virtual Hike, inicio"
+          >
+            <span className="brand-mark" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                {initials(user.name, user.email)}
-              </span>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost session-logout"
-              onClick={() => void logout()}
-            >
-              Cerrar sesión
-            </button>
-          </nav>
-        )}
+                <path d="m3 19 6-10 4 6 2-3 6 7H3Z" />
+                <circle cx="17" cy="6" r="1.5" fill="currentColor" />
+              </svg>
+            </span>
+            <span className="brand-name">Virtual Hike</span>
+          </Link>
+
+          {user && (
+            <nav className="site-nav" aria-label="Navegación principal">
+              <NavLink
+                className={({ isActive }) =>
+                  `site-nav-link${isActive ? ' site-nav-link-active' : ''}`
+                }
+                to="/rutas"
+              >
+                Rutas
+              </NavLink>
+              <NavLink
+                className={({ isActive }) =>
+                  `site-nav-link${isActive ? ' site-nav-link-active' : ''}`
+                }
+                to="/estadisticas"
+              >
+                Estadísticas
+              </NavLink>
+              {user.avatarUrl ? (
+                <img
+                  className="session-avatar"
+                  src={user.avatarUrl}
+                  alt={`Foto de perfil de ${user.name || user.email}`}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span
+                  className="session-avatar session-avatar-fallback"
+                  aria-hidden="true"
+                >
+                  {initials(user.name, user.email)}
+                </span>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost session-logout"
+                onClick={() => void logout()}
+              >
+                Cerrar sesión
+              </button>
+            </nav>
+          )}
+        </div>
       </header>
 
       <main className="content">
