@@ -9,6 +9,9 @@ bin/
 tmp/
 *.log
 
+# Diagramas generados a partir de diagrams/*.d2
+diagrams/build/
+
 # Editor y sistema operativo
 .DS_Store
 .idea/

@@ -1,0 +1,185 @@
+# Arquitectura de VirtualHike · versión compacta Calibri 12 para Word.
+# Formato final para Word: todos los textos a 12 pt (Calibri).
+# El SVG se genera con D2 + ELK usando Carlito (métricas idénticas a Calibri)
+# y se ajusta a tamaño físico real (444 x 494 pt = 15,66 x 17,43 cm).
+# Renderiza con: ./render-arquitecturav2.sh
+# (o: d2 --layout elk --pad 4 --font-regular ... --font-bold ... --font-italic ...)
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    data: {
+      elk-padding: "[top=0,left=0,bottom=0,right=0]"
+    }
+  }
+}
+
+classes: {
+  base: {style: {font-size: 12}}
+  trans: {
+    style: {
+      fill: transparent
+      stroke: transparent
+      stroke-width: 0
+      font-size: 12
+    }
+  }
+}
+
+titulo: "VirtualHike · Arquitectura del sistema" {
+  class: trans
+  style: {
+    fill: transparent
+    stroke: transparent
+    stroke-width: 0
+    font-color: "#0A0F25"
+    font-size: 12
+    bold: true
+  }
+  height: 24
+}
+
+tablero: {
+  label: ""
+  class: trans
+  grid-rows: 3
+  grid-columns: 5
+  grid-gap: 0
+  style: {fill: transparent; stroke: transparent; stroke-width: 0; font-color: transparent}
+
+  caja_usuario: {
+    label: ""
+    class: trans
+    grid-rows: 3
+    grid-columns: 1
+    grid-gap: 0
+    style: {fill: transparent; stroke: transparent; stroke-width: 0; font-color: transparent}
+    hueco_sup: "" {shape: rectangle; width: 1; height: 32; class: trans}
+    usuario: "Usuario" {class: base; shape: person; width: 44; height: 44}
+    hueco_inf: "" {shape: rectangle; width: 1; height: 32; class: trans}
+  }
+
+  hueco_gapL1: "" {shape: rectangle; width: 50; height: 1; class: trans}
+
+  navegador: "Navegador" {
+    label.near: top-left
+    class: base
+    grid-rows: 1
+    grid-columns: 2
+    grid-gap: 3
+
+    hueco_izq: "" {shape: rectangle; width: 7; height: 1; class: trans}
+    spa: "SPA React 19" {
+      label.near: top-left
+      class: base
+      grid-rows: 3
+      grid-columns: 1
+      grid-gap: 3
+
+      auth: "AuthProvider" {class: base; height: 22; width: 106}
+      health: "HealthSummary" {class: base; height: 22; width: 106}
+      rutas: "RoutesSection" {class: base; height: 22; width: 106}
+    }
+  }
+
+  hueco_gapR1: "" {shape: rectangle; width: 50; height: 1; class: trans}
+
+  frontend: "Contenedor\nfrontend" {
+    label.near: top-left
+    class: base
+    grid-rows: 1
+    grid-columns: 1
+    grid-gap: 3
+
+    nginx: "nginx :80" {
+      label.near: top-left
+      class: base
+      grid-rows: 2
+      grid-columns: 1
+      grid-gap: 3
+
+      estaticos: "Estáticos del SPA" {class: base; height: 22; width: 94}
+      proxy: "Proxy /api/*" {class: base; height: 22; width: 94}
+    }
+  }
+
+  hueco_fila_1: "" {shape: rectangle; width: 1; height: 65; class: trans}
+  hueco_fila_2: "" {shape: rectangle; width: 1; height: 65; class: trans}
+  hueco_fila_3: "" {shape: rectangle; width: 1; height: 65; class: trans}
+  hueco_fila_4: "" {shape: rectangle; width: 1; height: 65; class: trans}
+  hueco_fila_5: "" {shape: rectangle; width: 1; height: 65; class: trans}
+
+  caja_db: {
+    label: ""
+    class: trans
+    grid-rows: 3
+    grid-columns: 1
+    grid-gap: 0
+    style: {fill: transparent; stroke: transparent; stroke-width: 0; font-color: transparent}
+    hueco_sup: "" {shape: rectangle; width: 1; height: 41; class: trans}
+    db: "PostgreSQL 17\n• users\n• routes\n• user_routes\n• daily_activity" {
+      class: base
+      shape: cylinder
+      height: 92
+      width: 100
+    }
+    hueco_inf: "" {shape: rectangle; width: 1; height: 118; class: trans}
+  }
+
+  hueco_gapL2: "" {shape: rectangle; width: 50; height: 1; class: trans}
+
+  backend: "Contenedor backend ·\nGo + Gin :8080" {
+    label.near: top-left
+    class: base
+    grid-rows: 4
+    grid-columns: 1
+    grid-gap: 4
+
+    handlers: "Endpoints\n• GET /api/auth/*\n• GET /api/health/\n  summary\n• GET /api/routes/\n  progress" {
+      class: base
+      shape: rectangle
+      height: 100
+      width: 120
+    }
+    middleware: "RequireAuth" {class: base; height: 22; width: 120}
+    oauth: "Cliente OAuth\n2.0 + PKCE" {class: base; height: 38; width: 120}
+    sync: "Sincronización\nde pasos" {class: base; height: 38; width: 120}
+  }
+
+  hueco_gapR2: "" {shape: rectangle; width: 50; height: 1; class: trans}
+
+  caja_google: {
+    label: ""
+    class: trans
+    grid-rows: 3
+    grid-columns: 1
+    grid-gap: 0
+    style: {fill: transparent; stroke: transparent; stroke-width: 0; font-color: transparent}
+    hueco_sup: "" {shape: rectangle; width: 1; height: 160; class: trans}
+    google: "Google Cloud" {
+      label.near: outside-bottom-center
+      class: base
+      grid-rows: 3
+      grid-columns: 1
+      grid-gap: 4
+
+      oauth: "OAuth 2.0" {class: base; height: 22; width: 86}
+      hueco_medio: "" {shape: rectangle; width: 1; height: 12; class: trans}
+      health: "Health API v4" {class: base; height: 22; width: 86}
+    }
+    hueco_inf: "" {shape: rectangle; width: 1; height: 8; class: trans}
+  }
+}
+
+tablero.caja_usuario.usuario -> tablero.navegador.spa: "navega" {class: base}
+tablero.navegador.spa -> tablero.frontend.nginx.proxy: "HTTP ·\nrutas\nrelativas" {class: base}
+tablero.frontend.nginx.proxy -> tablero.backend.handlers: "JSON + cookie\nvh_session" {class: base}
+tablero.backend.handlers -> tablero.caja_db.db: "SQL\n(pgx)" {class: base}
+tablero.backend.oauth -> tablero.caja_google.google.oauth: "code +\nverifier" {class: base}
+tablero.backend.sync -> tablero.caja_google.google.health: "REST ·\nBearer\naccess_\ntoken" {class: base}
+tablero.navegador.spa -> tablero.caja_google.google.oauth: "redirección\n(consenti-\nmiento)" {class: base}
+tablero.caja_google.google.oauth -> tablero.backend.handlers: "callback\n?code&\nstate" {class: base}
+
+grid-rows: 2
+grid-columns: 1
+grid-gap: 8

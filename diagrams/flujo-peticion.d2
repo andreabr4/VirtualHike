@@ -1,0 +1,45 @@
+# Recorrido de una petición HTTP en producción y en desarrollo.
+# Genera: make diagramas  ->  diagrams/build/flujo-peticion.svg
+title: |md
+  # VirtualHike · Recorrido de una petición HTTP
+| {near: top-center}
+
+direction: down
+
+navegador: Navegador
+
+# Producción: Nginx sirve el SPA y hace de proxy de la API.
+produccion: Producción {
+  nginx: nginx
+  estaticos: |md
+    **Recurso estático**
+
+    Se devuelve directamente
+  | {shape: rectangle}
+  proxy: Proxy /api/* {shape: rectangle}
+}
+
+# Desarrollo: Vite ocupa el lugar de Nginx.
+desarrollo: Desarrollo local {
+  vite: Vite :5173
+}
+
+backend: Backend Go + Gin :8080
+
+db: PostgreSQL 17 {shape: cylinder}
+
+# En ambos entornos el navegador usa rutas relativas /api/... y comparte
+# origen con la API, por lo que no hace falta configurar CORS.
+navegador -> produccion.nginx: petición HTTP
+navegador -> desarrollo.vite: npm run dev
+
+# Bifurcación en Nginx según la ruta solicitada.
+produccion.nginx -> produccion.estaticos: recurso del SPA
+produccion.nginx -> produccion.proxy: ruta /api/*
+
+# La API siempre acaba en el mismo backend.
+produccion.proxy -> backend: reenvía conservando el prefijo
+desarrollo.vite -> backend: proxy /api
+
+# Acceso a la base de datos bajo demanda.
+backend -> db: SQL (pgx) · solo si la operación necesita datos

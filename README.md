@@ -37,6 +37,7 @@ Hay un `Makefile` en la raíz y otro en `backend/` y `frontend/`. Ejecuta
 | `make check` | Formato + linters + tests (ideal antes de commitear) |
 | `make install` | Instala dependencias de Go y npm |
 | `make dev-backend` / `make dev-frontend` | Ejecuta cada servicio en local |
+| `make diagramas` | Genera los diagramas D2 en `diagrams/build/` |
 
 `golangci-lint` es opcional: si no está instalado, `make lint` usa `go vet`.
 Para instalarlo:
@@ -115,8 +116,10 @@ devolverá sin más pasos.
 
 La página principal incluye la sección **«Elige tu ruta»**, que carga el listado
 desde `GET /api/routes` y permite comparar los cinco recorridos. Al seleccionar
-uno se consulta su detalle y se dibuja una vista previa del trazado a partir del
-GeoJSON con SVG, sin cargar todavía la librería de mapas.
+uno se consulta su detalle y se dibuja el trazado sobre un mapa con **D3.js**:
+`d3-geo` proyecta el GeoJSON, ajusta la vista al recorrido y genera las
+trayectorias SVG de la ruta, la retícula geográfica y los puntos de inicio y
+fin.
 
 El catálogo puede consultarse sin sesión. Para marcar una ruta como activa hay
 que iniciar sesión: el botón envía `POST /api/routes/:id/select`. Si ya existe
@@ -267,3 +270,19 @@ docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ```
 
 O usa `localhost:${POSTGRES_PORT}` con las credenciales del archivo `.env`.
+
+## Diagramas
+
+La carpeta [`diagrams/`](diagrams/) contiene las fuentes `.d2` de los diagramas
+del proyecto (arquitectura, entidad-relación, modelo de datos y flujos). Se
+renderizan con [D2](https://d2lang.com) (`d2 --version` para comprobar que está
+instalado) y los artefactos se generan en `diagrams/build/`, que no se versiona.
+
+```bash
+make diagramas                              # genera el SVG
+make -C diagrams png                        # además, copia en PNG
+make diagramas-watch FILE=arquitectura.d2   # recompila al guardar
+```
+
+Al añadir endpoints, tablas o servicios, revisa el diagrama correspondiente en
+`diagrams/`.
