@@ -1,4 +1,4 @@
-package main
+package handler
 
 import (
 	"context"
@@ -10,26 +10,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andreabr4/VirtualHike/backend/internal/auth"
+	"github.com/andreabr4/VirtualHike/backend/internal/health"
+	"github.com/andreabr4/VirtualHike/backend/internal/model"
 	"github.com/gin-gonic/gin"
 )
 
 // fakeProgressStore sustituye a PostgreSQL en los tests del progreso.
 type fakeProgressStore struct {
-	current *UserRoute
-	route   Route
-	days    []DailyActivity
-	saved   []DailyActivity
+	current *model.UserRoute
+	route   model.Route
+	days    []model.DailyActivity
+	saved   []model.DailyActivity
 
 	getErr  error
 	listErr error
 	saveErr error
 }
 
-func (f *fakeProgressStore) GetRouteSummary(context.Context, int64) (Route, error) {
+func (f *fakeProgressStore) GetRouteSummary(context.Context, int64) (model.Route, error) {
 	return f.route, nil
 }
 
-func (f *fakeProgressStore) GetCurrentUserRoute(context.Context, int64) (*UserRoute, error) {
+func (f *fakeProgressStore) GetCurrentUserRoute(context.Context, int64) (*model.UserRoute, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
@@ -39,15 +42,15 @@ func (f *fakeProgressStore) GetCurrentUserRoute(context.Context, int64) (*UserRo
 func (f *fakeProgressStore) SaveRouteProgress(
 	_ context.Context,
 	_ int64,
-	days []DailyActivity,
-) (UserRoute, error) {
+	days []model.DailyActivity,
+) (model.UserRoute, error) {
 	if f.saveErr != nil {
-		return UserRoute{}, f.saveErr
+		return model.UserRoute{}, f.saveErr
 	}
 
 	f.saved = append(f.saved, days...)
 
-	byDate := make(map[string]DailyActivity, len(f.days)+len(days))
+	byDate := make(map[string]model.DailyActivity, len(f.days)+len(days))
 	for _, day := range f.days {
 		byDate[day.Date] = day
 	}
@@ -75,7 +78,7 @@ func (f *fakeProgressStore) SaveRouteProgress(
 	f.current.DistanceWalkedKm = round2(walked)
 	f.current.LastSyncAt = &now
 	if f.current.DistanceWalkedKm >= f.route.TotalDistanceKm {
-		f.current.Status = "COMPLETED"
+		f.current.Status = model.RouteStatusCompleted
 		completed := now
 		f.current.CompletedAt = &completed
 	}
@@ -83,7 +86,7 @@ func (f *fakeProgressStore) SaveRouteProgress(
 	return *f.current, nil
 }
 
-func (f *fakeProgressStore) ListDailyActivity(context.Context, int64) ([]DailyActivity, error) {
+func (f *fakeProgressStore) ListDailyActivity(context.Context, int64) ([]model.DailyActivity, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
@@ -93,40 +96,40 @@ func (f *fakeProgressStore) ListDailyActivity(context.Context, int64) ([]DailyAc
 func newProgressTestApp(
 	t *testing.T,
 	serverURL string,
-	user User,
+	user model.User,
 	store ProgressStore,
-) (*App, *gin.Engine) {
+	httpClient *http.Client,
+) (*ProgressHandler, *gin.Engine) {
 	t.Helper()
 
-	app := newTestApp()
-	app.cfg.HealthAPIBaseURL = serverURL
-	app.users = &fakeUserStore{users: map[int64]User{42: user}}
-	app.progress = store
+	cfg := testConfig()
+	oauthCfg := auth.NewOAuthConfig(cfg)
+	client := health.NewClient(serverURL, oauthCfg, &fakeTokenStore{}, httpClient)
+	progressHandler := NewProgressHandler(store, client)
+	users := &fakeUserStore{users: map[int64]model.User{42: user}}
 
 	router := gin.New()
-	router.GET("/api/routes", app.handleListRoutes)
-	router.GET("/api/routes/progress", app.requireAuth(), app.handleRouteProgress)
-	router.GET("/api/routes/:id", app.handleRouteDetail)
+	router.GET(
+		"/api/routes/progress",
+		newAuthMiddleware(users.GetUserByID),
+		progressHandler.Progress,
+	)
 
-	return app, router
+	return progressHandler, router
 }
 
 func callProgress(
 	t *testing.T,
-	app *App,
 	router http.Handler,
 	path string,
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	token, err := app.newSessionToken(42)
-	if err != nil {
-		t.Fatalf("no se pudo firmar el token: %v", err)
-	}
+	token := newSessionToken(t, 42)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	req.AddCookie(sessionCookie(token))
 	router.ServeHTTP(w, req)
 
 	return w
@@ -164,9 +167,9 @@ func TestDistanceFromSteps(t *testing.T) {
 
 func TestRouteProgressWithoutActiveRoute(t *testing.T) {
 	store := &fakeProgressStore{}
-	app, router := newProgressTestApp(t, "http://unused", User{ID: 42}, store)
+	_, router := newProgressTestApp(t, "http://unused", model.User{ID: 42}, store, nil)
 
-	w := callProgress(t, app, router, "/api/routes/progress")
+	w := callProgress(t, router, "/api/routes/progress")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
@@ -184,18 +187,18 @@ func TestRouteProgressWithoutActiveRoute(t *testing.T) {
 func TestRouteProgressRequiresHealthToken(t *testing.T) {
 	started := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	store := &fakeProgressStore{
-		current: &UserRoute{
+		current: &model.UserRoute{
 			ID:        7,
 			UserID:    42,
 			RouteID:   1,
-			Status:    routeStatusInProgress,
+			Status:    model.RouteStatusInProgress,
 			StartedAt: started,
 		},
-		route: Route{ID: 1, Name: "Ruta", TotalDistanceKm: 10},
+		route: model.Route{ID: 1, Name: "Ruta", TotalDistanceKm: 10},
 	}
-	app, router := newProgressTestApp(t, "http://unused", User{ID: 42}, store)
+	_, router := newProgressTestApp(t, "http://unused", model.User{ID: 42}, store, nil)
 
-	w := callProgress(t, app, router, "/api/routes/progress?today=2026-11-29")
+	w := callProgress(t, router, "/api/routes/progress?today=2026-11-29")
 
 	progress := decodeProgress(t, w)
 	if progress.Available {
@@ -229,25 +232,24 @@ func TestRouteProgressSyncsStepsAndCompletesRoute(t *testing.T) {
 
 	started := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	store := &fakeProgressStore{
-		current: &UserRoute{
+		current: &model.UserRoute{
 			ID:        7,
 			UserID:    42,
 			RouteID:   1,
-			Status:    routeStatusInProgress,
+			Status:    model.RouteStatusInProgress,
 			StartedAt: started,
 		},
-		route: Route{
+		route: model.Route{
 			ID:              1,
 			Name:            "Ruta de prueba",
 			Continent:       "Europe",
 			TotalDistanceKm: 10,
 		},
 	}
-	user := User{ID: 42, GoogleAccessToken: "access-token"}
-	app, router := newProgressTestApp(t, server.URL, user, store)
-	app.httpClient = server.Client()
+	user := model.User{ID: 42, GoogleAccessToken: "access-token"}
+	_, router := newProgressTestApp(t, server.URL, user, store, server.Client())
 
-	w := callProgress(t, app, router, "/api/routes/progress?today=2026-11-29")
+	w := callProgress(t, router, "/api/routes/progress?today=2026-11-29")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d: %s", http.StatusOK, w.Code, w.Body.String())
@@ -269,7 +271,7 @@ func TestRouteProgressSyncsStepsAndCompletesRoute(t *testing.T) {
 	if progress.ProgressPercent != 100 {
 		t.Errorf("porcentaje esperado 100, obtenido %v", progress.ProgressPercent)
 	}
-	if progress.UserRoute == nil || progress.UserRoute.Status != "COMPLETED" {
+	if progress.UserRoute == nil || progress.UserRoute.Status != model.RouteStatusCompleted {
 		t.Errorf("estado esperado COMPLETED: %+v", progress.UserRoute)
 	}
 	if len(progress.Days) != 2 {
@@ -294,25 +296,24 @@ func TestRouteProgressCompletedDoesNotCallGoogle(t *testing.T) {
 	completed := time.Date(2026, 11, 20, 18, 0, 0, 0, time.UTC)
 	started := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	store := &fakeProgressStore{
-		current: &UserRoute{
+		current: &model.UserRoute{
 			ID:               7,
 			UserID:           42,
 			RouteID:          1,
-			Status:           "COMPLETED",
+			Status:           model.RouteStatusCompleted,
 			DistanceWalkedKm: 5,
 			StartedAt:        started,
 			CompletedAt:      &completed,
 		},
-		route: Route{ID: 1, Name: "Ruta terminada", TotalDistanceKm: 5},
-		days: []DailyActivity{
+		route: model.Route{ID: 1, Name: "Ruta terminada", TotalDistanceKm: 5},
+		days: []model.DailyActivity{
 			{Date: "2026-11-10", Steps: 2000, DistanceKm: 1.4},
 			{Date: "2026-11-11", Steps: 5000, DistanceKm: 3.6},
 		},
 	}
-	app, router := newProgressTestApp(t, server.URL, User{ID: 42}, store)
-	app.httpClient = server.Client()
+	_, router := newProgressTestApp(t, server.URL, model.User{ID: 42}, store, server.Client())
 
-	w := callProgress(t, app, router, "/api/routes/progress?today=2026-11-29")
+	w := callProgress(t, router, "/api/routes/progress?today=2026-11-29")
 
 	progress := decodeProgress(t, w)
 	if !progress.Available {
@@ -328,9 +329,9 @@ func TestRouteProgressCompletedDoesNotCallGoogle(t *testing.T) {
 
 func TestRouteProgressRejectsInvalidToday(t *testing.T) {
 	store := &fakeProgressStore{}
-	app, router := newProgressTestApp(t, "http://unused", User{ID: 42}, store)
+	_, router := newProgressTestApp(t, "http://unused", model.User{ID: 42}, store, nil)
 
-	w := callProgress(t, app, router, "/api/routes/progress?today=29-11-2026")
+	w := callProgress(t, router, "/api/routes/progress?today=29-11-2026")
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusBadRequest, w.Code)

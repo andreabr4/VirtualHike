@@ -1,38 +1,22 @@
-package main
+package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/andreabr4/VirtualHike/backend/internal/middleware"
+	"github.com/andreabr4/VirtualHike/backend/internal/model"
 	"github.com/gin-gonic/gin"
 )
 
-func newTestApp() *App {
-	gin.SetMode(gin.TestMode)
-
-	app := newApp(Config{
-		GoogleClientID:     "test-client-id",
-		GoogleClientSecret: "test-client-secret",
-		GoogleRedirectURL:  "http://localhost:3000/api/auth/google/callback",
-		AppURL:             "http://localhost:3000",
-		SessionSecret:      "test-session-secret",
-		SessionTTL:         time.Hour,
-	}, nil)
-	// El middleware comprueba la cuenta en el almacén; en los tests usamos
-	// un doble en memoria en lugar de PostgreSQL.
-	app.users = newFakeUserStore()
-
-	return app
-}
-
 func TestGoogleLoginRedirectsWithStateAndPKCE(t *testing.T) {
-	app := newTestApp()
+	authHandler := newTestAuthHandler(newFakeUserStore(), &fakeTokenStore{})
 	router := gin.New()
-	router.GET("/api/auth/google/login", app.handleGoogleLogin)
+	router.GET("/api/auth/google/login", authHandler.GoogleLogin)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/login", nil)
@@ -78,9 +62,9 @@ func TestGoogleLoginRedirectsWithStateAndPKCE(t *testing.T) {
 }
 
 func TestGoogleLoginForceRequestsConsent(t *testing.T) {
-	app := newTestApp()
+	authHandler := newTestAuthHandler(newFakeUserStore(), &fakeTokenStore{})
 	router := gin.New()
-	router.GET("/api/auth/google/login", app.handleGoogleLogin)
+	router.GET("/api/auth/google/login", authHandler.GoogleLogin)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/google/login?force=1", nil)
@@ -96,9 +80,9 @@ func TestGoogleLoginForceRequestsConsent(t *testing.T) {
 }
 
 func TestGoogleCallbackRejectsMismatchedState(t *testing.T) {
-	app := newTestApp()
+	authHandler := newTestAuthHandler(newFakeUserStore(), &fakeTokenStore{})
 	router := gin.New()
-	router.GET("/api/auth/google/callback", app.handleGoogleCallback)
+	router.GET("/api/auth/google/callback", authHandler.GoogleCallback)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(
@@ -120,10 +104,10 @@ func TestGoogleCallbackRejectsMismatchedState(t *testing.T) {
 }
 
 func TestRequireAuth(t *testing.T) {
-	app := newTestApp()
+	users := newFakeUserStore()
 	router := gin.New()
-	router.GET("/me", app.requireAuth(), func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"userID": c.GetInt64(contextUserIDKey)})
+	router.GET("/me", newAuthMiddleware(users.GetUserByID), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"userID": c.GetInt64(middleware.ContextUserIDKey)})
 	})
 
 	t.Run("sin cookie devuelve 401", func(t *testing.T) {
@@ -137,14 +121,11 @@ func TestRequireAuth(t *testing.T) {
 	})
 
 	t.Run("token válido devuelve el usuario", func(t *testing.T) {
-		token, err := app.newSessionToken(42)
-		if err != nil {
-			t.Fatalf("no se pudo firmar el token: %v", err)
-		}
+		token := newSessionToken(t, 42)
 
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/me", nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		req.AddCookie(sessionCookie(token))
 		router.ServeHTTP(w, req)
 
 		if w.Code != http.StatusOK {
@@ -156,14 +137,11 @@ func TestRequireAuth(t *testing.T) {
 	})
 
 	t.Run("token manipulado devuelve 401", func(t *testing.T) {
-		token, err := app.newSessionToken(42)
-		if err != nil {
-			t.Fatalf("no se pudo firmar el token: %v", err)
-		}
+		token := newSessionToken(t, 42)
 
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/me", nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token + "x"})
+		req.AddCookie(sessionCookie(token + "x"))
 		router.ServeHTTP(w, req)
 
 		if w.Code != http.StatusUnauthorized {
@@ -172,11 +150,78 @@ func TestRequireAuth(t *testing.T) {
 	})
 }
 
-func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
-	for _, cookie := range cookies {
-		if cookie.Name == name {
-			return cookie
+func TestVerifySessionEndpoint(t *testing.T) {
+	authHandler := newTestAuthHandler(newFakeUserStore(), &fakeTokenStore{})
+	users := newFakeUserStore()
+	router := gin.New()
+	router.GET("/api/auth/verify", newAuthMiddleware(users.GetUserByID), authHandler.VerifySession)
+
+	t.Run("sin sesión devuelve 401", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/verify", nil)
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("código esperado %d, obtenido %d", http.StatusUnauthorized, w.Code)
 		}
+	})
+
+	t.Run("sesión válida devuelve la cuenta", func(t *testing.T) {
+		token := newSessionToken(t, 42)
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/verify", nil)
+		req.AddCookie(sessionCookie(token))
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
+		}
+
+		var body struct {
+			Authenticated bool       `json:"authenticated"`
+			User          model.User `json:"user"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("JSON inválido: %v", err)
+		}
+		if !body.Authenticated {
+			t.Error("authenticated debería ser true")
+		}
+		if body.User.ID != 42 || body.User.Email != "hiker@example.com" {
+			t.Fatalf("usuario inesperado: %+v", body.User)
+		}
+	})
+
+	t.Run("token inválido devuelve 401", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/verify", nil)
+		req.AddCookie(sessionCookie("token-invalido"))
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("código esperado %d, obtenido %d", http.StatusUnauthorized, w.Code)
+		}
+	})
+}
+
+func TestMeEndpointUsesAuthenticatedUser(t *testing.T) {
+	authHandler := newTestAuthHandler(newFakeUserStore(), &fakeTokenStore{})
+	users := newFakeUserStore()
+	router := gin.New()
+	router.GET("/api/auth/me", newAuthMiddleware(users.GetUserByID), authHandler.Me)
+
+	token := newSessionToken(t, 42)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	req.AddCookie(sessionCookie(token))
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
 	}
-	return nil
+	if !strings.Contains(w.Body.String(), "hiker@example.com") {
+		t.Fatalf("respuesta inesperada: %s", w.Body.String())
+	}
 }

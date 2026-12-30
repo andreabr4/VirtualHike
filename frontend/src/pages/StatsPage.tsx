@@ -7,6 +7,7 @@ import {
   fetchRouteDetail,
   integerFormat,
   percentFormat,
+  type ProgressDay,
   type RouteDetail,
   type RouteProgressData,
 } from '../routes/api'
@@ -45,6 +46,10 @@ function renderStats(progress: RouteProgressData) {
   const average = days > 0 ? totalKm / days : 0
   const recentDays = (progress.days ?? []).slice(-7)
   const maxRecentKm = Math.max(0.01, ...recentDays.map((day) => day.distanceKm))
+  const peakDay = recentDays.reduce<ProgressDay | undefined>(
+    (best, day) => (!best || day.distanceKm > best.distanceKm ? day : best),
+    undefined,
+  )
   const recentAverage =
     recentDays.length > 0
       ? recentDays.reduce((sum, day) => sum + day.distanceKm, 0) /
@@ -129,8 +134,12 @@ function renderStats(progress: RouteProgressData) {
                   4,
                   Math.round((day.distanceKm / maxRecentKm) * 100),
                 )
+                const isPeak = day.date === peakDay?.date && day.distanceKm > 0
                 return (
-                  <div className="stats-bar" key={day.date}>
+                  <div
+                    className={`stats-bar${isPeak ? ' stats-bar-peak' : ''}`}
+                    key={day.date}
+                  >
                     <span className="stats-bar-value">
                       {decimalFormat.format(day.distanceKm)}
                     </span>

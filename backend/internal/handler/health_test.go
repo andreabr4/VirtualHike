@@ -1,7 +1,6 @@
-package main
+package handler
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,53 +8,51 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andreabr4/VirtualHike/backend/internal/auth"
+	"github.com/andreabr4/VirtualHike/backend/internal/health"
+	"github.com/andreabr4/VirtualHike/backend/internal/model"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/oauth2"
 )
 
-type fakeTokenStore struct {
-	saved []*oauth2.Token
-}
-
-func (f *fakeTokenStore) SaveGoogleToken(_ context.Context, _ int64, token *oauth2.Token) error {
-	f.saved = append(f.saved, token)
-	return nil
-}
-
-func newHealthTestApp(t *testing.T, serverURL string, user User) (*App, *gin.Engine) {
+func newHealthTestApp(
+	t *testing.T,
+	serverURL string,
+	user model.User,
+	httpClient *http.Client,
+) (*fakeTokenStore, *oauth2.Config, *gin.Engine) {
 	t.Helper()
 
-	app := newTestApp()
-	app.cfg.HealthAPIBaseURL = serverURL
-	app.tokens = &fakeTokenStore{}
-	app.users = &fakeUserStore{users: map[int64]User{42: user}}
+	cfg := testConfig()
+	oauthCfg := auth.NewOAuthConfig(cfg)
+	tokens := &fakeTokenStore{}
+	client := health.NewClient(serverURL, oauthCfg, tokens, httpClient)
+	healthHandler := NewHealthHandler(client)
+	users := &fakeUserStore{users: map[int64]model.User{42: user}}
 
 	router := gin.New()
-	router.GET("/api/health/summary", app.requireAuth(), app.handleHealthSummary)
+	router.GET("/api/health/summary", newAuthMiddleware(users.GetUserByID), healthHandler.Summary)
 
-	return app, router
+	return tokens, oauthCfg, router
 }
 
-func callHealthSummary(t *testing.T, app *App, router http.Handler, path string) *httptest.ResponseRecorder {
+func callHealthSummary(t *testing.T, router http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	token, err := app.newSessionToken(42)
-	if err != nil {
-		t.Fatalf("no se pudo firmar el token: %v", err)
-	}
+	token := newSessionToken(t, 42)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	req.AddCookie(sessionCookie(token))
 	router.ServeHTTP(w, req)
 
 	return w
 }
 
-func decodeHealthSummary(t *testing.T, w *httptest.ResponseRecorder) healthSummary {
+func decodeHealthSummary(t *testing.T, w *httptest.ResponseRecorder) health.Summary {
 	t.Helper()
 
-	var summary healthSummary
+	var summary health.Summary
 	if err := json.Unmarshal(w.Body.Bytes(), &summary); err != nil {
 		t.Fatalf("JSON inválido (%s): %v", w.Body.String(), err)
 	}
@@ -63,9 +60,9 @@ func decodeHealthSummary(t *testing.T, w *httptest.ResponseRecorder) healthSumma
 }
 
 func TestHealthSummaryWithoutTokenRequiresReauth(t *testing.T) {
-	app, router := newHealthTestApp(t, "http://unused", User{ID: 42})
+	_, _, router := newHealthTestApp(t, "http://unused", model.User{ID: 42}, nil)
 
-	w := callHealthSummary(t, app, router, "/api/health/summary")
+	w := callHealthSummary(t, router, "/api/health/summary")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
@@ -101,13 +98,12 @@ func TestHealthSummaryAccountNotLinked(t *testing.T) {
 	}))
 	defer server.Close()
 
-	app, router := newHealthTestApp(t, server.URL, User{
+	_, _, router := newHealthTestApp(t, server.URL, model.User{
 		ID:                42,
 		GoogleAccessToken: "access-token",
-	})
-	app.httpClient = server.Client()
+	}, server.Client())
 
-	w := callHealthSummary(t, app, router, "/api/health/summary?today=2026-11-29")
+	w := callHealthSummary(t, router, "/api/health/summary?today=2026-11-29")
 
 	summary := decodeHealthSummary(t, w)
 	if summary.Available {
@@ -128,13 +124,12 @@ func TestHealthSummaryForbiddenScope(t *testing.T) {
 	}))
 	defer server.Close()
 
-	app, router := newHealthTestApp(t, server.URL, User{
+	_, _, router := newHealthTestApp(t, server.URL, model.User{
 		ID:                42,
 		GoogleAccessToken: "access-token",
-	})
-	app.httpClient = server.Client()
+	}, server.Client())
 
-	w := callHealthSummary(t, app, router, "/api/health/summary")
+	w := callHealthSummary(t, router, "/api/health/summary")
 
 	summary := decodeHealthSummary(t, w)
 	if summary.Reason != "scope_missing" {
@@ -165,13 +160,12 @@ func TestHealthSummaryAPINotEnabled(t *testing.T) {
 	}))
 	defer server.Close()
 
-	app, router := newHealthTestApp(t, server.URL, User{
+	_, _, router := newHealthTestApp(t, server.URL, model.User{
 		ID:                42,
 		GoogleAccessToken: "access-token",
-	})
-	app.httpClient = server.Client()
+	}, server.Client())
 
-	w := callHealthSummary(t, app, router, "/api/health/summary")
+	w := callHealthSummary(t, router, "/api/health/summary")
 
 	summary := decodeHealthSummary(t, w)
 	if summary.Reason != "api_not_enabled" {
@@ -210,13 +204,12 @@ func TestHealthSummaryReturnsWeeklyActivity(t *testing.T) {
 	}))
 	defer server.Close()
 
-	app, router := newHealthTestApp(t, server.URL, User{
+	_, _, router := newHealthTestApp(t, server.URL, model.User{
 		ID:                42,
 		GoogleAccessToken: "access-token",
-	})
-	app.httpClient = server.Client()
+	}, server.Client())
 
-	w := callHealthSummary(t, app, router, "/api/health/summary?today=2026-11-29")
+	w := callHealthSummary(t, router, "/api/health/summary?today=2026-11-29")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d: %s", http.StatusOK, w.Code, w.Body.String())
@@ -229,8 +222,8 @@ func TestHealthSummaryReturnsWeeklyActivity(t *testing.T) {
 	if summary.HealthUserID != "123" {
 		t.Errorf("healthUserId inesperado: %q", summary.HealthUserID)
 	}
-	if len(summary.Days) != healthSummaryDays {
-		t.Fatalf("días esperados %d, obtenidos %d", healthSummaryDays, len(summary.Days))
+	if len(summary.Days) != health.SummaryDays {
+		t.Fatalf("días esperados %d, obtenidos %d", health.SummaryDays, len(summary.Days))
 	}
 	if summary.StartDate != "2026-11-23" || summary.EndDate != "2026-11-29" {
 		t.Errorf("rango inesperado: %s - %s", summary.StartDate, summary.EndDate)
@@ -255,13 +248,12 @@ func TestHealthSummaryRejectsInvalidToday(t *testing.T) {
 	}))
 	defer server.Close()
 
-	app, router := newHealthTestApp(t, server.URL, User{
+	_, _, router := newHealthTestApp(t, server.URL, model.User{
 		ID:                42,
 		GoogleAccessToken: "access-token",
-	})
-	app.httpClient = server.Client()
+	}, server.Client())
 
-	w := callHealthSummary(t, app, router, "/api/health/summary?today=29-11-2026")
+	w := callHealthSummary(t, router, "/api/health/summary?today=29-11-2026")
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusBadRequest, w.Code)
@@ -293,29 +285,24 @@ func TestHealthSummaryRefreshesExpiredToken(t *testing.T) {
 	defer server.Close()
 
 	expired := time.Now().Add(-time.Hour)
-	app, router := newHealthTestApp(t, server.URL, User{
+	tokens, oauthCfg, router := newHealthTestApp(t, server.URL, model.User{
 		ID:                 42,
 		GoogleAccessToken:  "expired-access-token",
 		GoogleRefreshToken: "refresh-token",
 		GoogleTokenExpiry:  &expired,
-	})
-	app.httpClient = server.Client()
-	app.oauth.Endpoint = oauth2.Endpoint{TokenURL: server.URL + "/token"}
+	}, server.Client())
+	oauthCfg.Endpoint = oauth2.Endpoint{TokenURL: server.URL + "/token"}
 
-	w := callHealthSummary(t, app, router, "/api/health/summary?today=2026-11-29")
+	w := callHealthSummary(t, router, "/api/health/summary?today=2026-11-29")
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d: %s", http.StatusOK, w.Code, w.Body.String())
 	}
 
-	store, ok := app.tokens.(*fakeTokenStore)
-	if !ok {
-		t.Fatal("el almacén de tokens no es el doble de prueba")
+	if len(tokens.saved) != 1 {
+		t.Fatalf("tokens guardados esperados 1, obtenidos %d", len(tokens.saved))
 	}
-	if len(store.saved) != 1 {
-		t.Fatalf("tokens guardados esperados 1, obtenidos %d", len(store.saved))
-	}
-	if store.saved[0].AccessToken != refreshedToken {
-		t.Errorf("access token guardado inesperado: %q", store.saved[0].AccessToken)
+	if tokens.saved[0].AccessToken != refreshedToken {
+		t.Errorf("access token guardado inesperado: %q", tokens.saved[0].AccessToken)
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"crypto/rand"
@@ -35,7 +35,7 @@ type Config struct {
 	SecureCookies bool
 }
 
-func loadConfig() Config {
+func Load() Config {
 	appURL := getenv("APP_URL", "http://localhost:3000")
 
 	cfg := Config{
@@ -60,7 +60,7 @@ func loadConfig() Config {
 	if cfg.SessionSecret == "" {
 		// Fallback solo para desarrollo: las sesiones se invalidan al
 		// reiniciar el servidor. En producción define SESSION_SECRET.
-		cfg.SessionSecret = randomToken()
+		cfg.SessionSecret = randomSecret()
 		log.Println("AVISO: SESSION_SECRET no definido; usando un secreto temporal. " +
 			"Define SESSION_SECRET para conservar las sesiones al reiniciar.")
 	}
@@ -107,9 +107,9 @@ func buildDatabaseURL() string {
 	return u.String()
 }
 
-// randomToken genera un valor aleatorio seguro para usar como state de OAuth
-// o como secreto de sesión.
-func randomToken() string {
+// randomSecret genera un valor aleatorio seguro para usar como secreto de
+// sesión.
+func randomSecret() string {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		panic(fmt.Sprintf("no se pudo generar un token aleatorio: %v", err))

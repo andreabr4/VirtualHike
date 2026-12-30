@@ -115,16 +115,21 @@ export function ActiveRoutePage() {
         </div>
       </div>
 
-      <ActiveRouteMap
-        key={progress.route.id}
-        routeId={progress.route.id}
-        routeName={progress.route.name}
-        distanceWalkedKm={progress.distanceWalkedKm}
-        totalDistanceKm={progress.totalDistanceKm}
-        avatarUrl={user?.avatarUrl ?? ''}
-        userName={user?.name ?? ''}
-        userEmail={user?.email ?? ''}
-      />
+      <div className="map-panel">
+        <span className="map-label" aria-hidden="true">
+          MAPA
+        </span>
+        <ActiveRouteMap
+          key={progress.route.id}
+          routeId={progress.route.id}
+          routeName={progress.route.name}
+          distanceWalkedKm={progress.distanceWalkedKm}
+          totalDistanceKm={progress.totalDistanceKm}
+          avatarUrl={user?.avatarUrl ?? ''}
+          userName={user?.name ?? ''}
+          userEmail={user?.email ?? ''}
+        />
+      </div>
 
       <div className="route-active-meta">
         <div className="route-progress-stats">
