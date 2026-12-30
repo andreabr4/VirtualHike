@@ -1,8 +1,7 @@
-package main
+package middleware
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,32 +9,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andreabr4/VirtualHike/backend/internal/auth"
+	"github.com/andreabr4/VirtualHike/backend/internal/model"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5"
 )
 
-// fakeUserStore sustituye a PostgreSQL en los tests del middleware.
-type fakeUserStore struct {
-	users map[int64]User
+const testSessionSecret = "test-session-secret"
+
+// fakeUserLookup sustituye a PostgreSQL en los tests del middleware.
+type fakeUserLookup struct {
+	users map[int64]model.User
 	err   error
 }
 
-func (f *fakeUserStore) GetUserByID(_ context.Context, id int64) (User, error) {
+func (f *fakeUserLookup) GetUserByID(_ context.Context, id int64) (model.User, error) {
 	if f.err != nil {
-		return User{}, f.err
+		return model.User{}, f.err
 	}
 
 	user, ok := f.users[id]
 	if !ok {
-		return User{}, pgx.ErrNoRows
+		return model.User{}, model.ErrUserNotFound
 	}
 	return user, nil
 }
 
-func newFakeUserStore() *fakeUserStore {
-	return &fakeUserStore{
-		users: map[int64]User{
+func newFakeUserLookup() *fakeUserLookup {
+	return &fakeUserLookup{
+		users: map[int64]model.User{
 			42: {
 				ID:        42,
 				Email:     "hiker@example.com",
@@ -46,11 +48,11 @@ func newFakeUserStore() *fakeUserStore {
 	}
 }
 
-func signedToken(t *testing.T, app *App, claims sessionClaims) string {
+func signedToken(t *testing.T, claims auth.SessionClaims) string {
 	t.Helper()
 
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).
-		SignedString([]byte(app.cfg.SessionSecret))
+		SignedString([]byte(testSessionSecret))
 	if err != nil {
 		t.Fatalf("no se pudo firmar el token: %v", err)
 	}
@@ -61,39 +63,38 @@ func requestWithToken(router http.Handler, path, token string) *httptest.Respons
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	if token != "" {
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
 	}
 	router.ServeHTTP(w, req)
 	return w
 }
 
 func TestRequireAuthRejectsInvalidTokens(t *testing.T) {
-	app := newTestApp()
+	gin.SetMode(gin.TestMode)
+
+	users := newFakeUserLookup()
+	guard := RequireAuth(testSessionSecret, users.GetUserByID)
 	router := gin.New()
-	router.GET("/private", app.requireAuth(), func(c *gin.Context) {
+	router.GET("/private", guard, func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 
 	validExpiry := jwt.NewNumericDate(time.Now().Add(time.Hour))
 
-	expiredApp := newTestApp()
-	expiredApp.cfg.SessionTTL = -time.Hour
-	expiredToken, err := expiredApp.newSessionToken(42)
+	expiredToken, err := auth.NewSessionToken(testSessionSecret, -time.Hour, 42)
 	if err != nil {
 		t.Fatalf("no se pudo firmar el token caducado: %v", err)
 	}
 
-	otherApp := newTestApp()
-	otherApp.cfg.SessionSecret = "otro-secreto"
-	otherSecretToken, err := otherApp.newSessionToken(42)
+	otherSecretToken, err := auth.NewSessionToken("otro-secreto", time.Hour, 42)
 	if err != nil {
 		t.Fatalf("no se pudo firmar el token con otro secreto: %v", err)
 	}
 
-	hs512Token, err := jwt.NewWithClaims(jwt.SigningMethodHS512, sessionClaims{
+	hs512Token, err := jwt.NewWithClaims(jwt.SigningMethodHS512, auth.SessionClaims{
 		UserID:           42,
 		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: validExpiry},
-	}).SignedString([]byte(app.cfg.SessionSecret))
+	}).SignedString([]byte(testSessionSecret))
 	if err != nil {
 		t.Fatalf("no se pudo firmar el token HS512: %v", err)
 	}
@@ -108,11 +109,11 @@ func TestRequireAuthRejectsInvalidTokens(t *testing.T) {
 		{name: "algoritmo no permitido", token: hs512Token},
 		{
 			name:  "token sin fecha de caducidad",
-			token: signedToken(t, app, sessionClaims{UserID: 42}),
+			token: signedToken(t, auth.SessionClaims{UserID: 42}),
 		},
 		{
 			name: "token sin usuario",
-			token: signedToken(t, app, sessionClaims{
+			token: signedToken(t, auth.SessionClaims{
 				RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: validExpiry},
 			}),
 		},
@@ -133,16 +134,16 @@ func TestRequireAuthRejectsInvalidTokens(t *testing.T) {
 }
 
 func TestRequireAuthChecksAccountExists(t *testing.T) {
-	t.Run("cuenta eliminada devuelve 401", func(t *testing.T) {
-		app := newTestApp()
-		app.users = &fakeUserStore{users: map[int64]User{}}
+	gin.SetMode(gin.TestMode)
 
+	t.Run("cuenta eliminada devuelve 401", func(t *testing.T) {
+		users := &fakeUserLookup{users: map[int64]model.User{}}
 		router := gin.New()
-		router.GET("/private", app.requireAuth(), func(c *gin.Context) {
+		router.GET("/private", RequireAuth(testSessionSecret, users.GetUserByID), func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
 
-		token, err := app.newSessionToken(42)
+		token, err := auth.NewSessionToken(testSessionSecret, time.Hour, 42)
 		if err != nil {
 			t.Fatalf("no se pudo firmar el token: %v", err)
 		}
@@ -154,15 +155,13 @@ func TestRequireAuthChecksAccountExists(t *testing.T) {
 	})
 
 	t.Run("error de base de datos devuelve 500", func(t *testing.T) {
-		app := newTestApp()
-		app.users = &fakeUserStore{err: errors.New("base de datos no disponible")}
-
+		users := &fakeUserLookup{err: errors.New("base de datos no disponible")}
 		router := gin.New()
-		router.GET("/private", app.requireAuth(), func(c *gin.Context) {
+		router.GET("/private", RequireAuth(testSessionSecret, users.GetUserByID), func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
 
-		token, err := app.newSessionToken(42)
+		token, err := auth.NewSessionToken(testSessionSecret, time.Hour, 42)
 		if err != nil {
 			t.Fatalf("no se pudo firmar el token: %v", err)
 		}
@@ -174,20 +173,20 @@ func TestRequireAuthChecksAccountExists(t *testing.T) {
 	})
 
 	t.Run("cuenta válida deja el usuario en el contexto", func(t *testing.T) {
-		app := newTestApp()
+		users := newFakeUserLookup()
 		router := gin.New()
-		router.GET("/private", app.requireAuth(), func(c *gin.Context) {
-			user, ok := currentUser(c)
+		router.GET("/private", RequireAuth(testSessionSecret, users.GetUserByID), func(c *gin.Context) {
+			user, ok := CurrentUser(c)
 			if !ok {
 				t.Error("el usuario no está en el contexto")
 			}
 			c.JSON(http.StatusOK, gin.H{
-				"userID": c.GetInt64(contextUserIDKey),
+				"userID": c.GetInt64(ContextUserIDKey),
 				"user":   user,
 			})
 		})
 
-		token, err := app.newSessionToken(42)
+		token, err := auth.NewSessionToken(testSessionSecret, time.Hour, 42)
 		if err != nil {
 			t.Fatalf("no se pudo firmar el token: %v", err)
 		}
@@ -206,18 +205,20 @@ func TestRequireAuthChecksAccountExists(t *testing.T) {
 }
 
 func TestRequireAuthIsReusable(t *testing.T) {
-	app := newTestApp()
-	middleware := RequireAuth(app.cfg.SessionSecret, app.users.GetUserByID)
+	gin.SetMode(gin.TestMode)
+
+	users := newFakeUserLookup()
+	guard := RequireAuth(testSessionSecret, users.GetUserByID)
 
 	router := gin.New()
-	router.GET("/one", middleware, func(c *gin.Context) {
+	router.GET("/one", guard, func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"route": "one"})
 	})
-	router.GET("/two", middleware, func(c *gin.Context) {
+	router.GET("/two", guard, func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"route": "two"})
 	})
 
-	token, err := app.newSessionToken(42)
+	token, err := auth.NewSessionToken(testSessionSecret, time.Hour, 42)
 	if err != nil {
 		t.Fatalf("no se pudo firmar el token: %v", err)
 	}
@@ -227,70 +228,5 @@ func TestRequireAuthIsReusable(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: código esperado %d, obtenido %d", path, http.StatusOK, w.Code)
 		}
-	}
-}
-
-func TestVerifySessionEndpoint(t *testing.T) {
-	app := newTestApp()
-	router := gin.New()
-	router.GET("/api/auth/verify", app.requireAuth(), app.handleVerifySession)
-
-	t.Run("sin sesión devuelve 401", func(t *testing.T) {
-		w := requestWithToken(router, "/api/auth/verify", "")
-		if w.Code != http.StatusUnauthorized {
-			t.Fatalf("código esperado %d, obtenido %d", http.StatusUnauthorized, w.Code)
-		}
-	})
-
-	t.Run("sesión válida devuelve la cuenta", func(t *testing.T) {
-		token, err := app.newSessionToken(42)
-		if err != nil {
-			t.Fatalf("no se pudo firmar el token: %v", err)
-		}
-
-		w := requestWithToken(router, "/api/auth/verify", token)
-		if w.Code != http.StatusOK {
-			t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
-		}
-
-		var body struct {
-			Authenticated bool `json:"authenticated"`
-			User          User `json:"user"`
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-			t.Fatalf("JSON inválido: %v", err)
-		}
-		if !body.Authenticated {
-			t.Error("authenticated debería ser true")
-		}
-		if body.User.ID != 42 || body.User.Email != "hiker@example.com" {
-			t.Fatalf("usuario inesperado: %+v", body.User)
-		}
-	})
-
-	t.Run("token inválido devuelve 401", func(t *testing.T) {
-		w := requestWithToken(router, "/api/auth/verify", "token-invalido")
-		if w.Code != http.StatusUnauthorized {
-			t.Fatalf("código esperado %d, obtenido %d", http.StatusUnauthorized, w.Code)
-		}
-	})
-}
-
-func TestMeEndpointUsesAuthenticatedUser(t *testing.T) {
-	app := newTestApp()
-	router := gin.New()
-	router.GET("/api/auth/me", app.requireAuth(), app.handleMe)
-
-	token, err := app.newSessionToken(42)
-	if err != nil {
-		t.Fatalf("no se pudo firmar el token: %v", err)
-	}
-
-	w := requestWithToken(router, "/api/auth/me", token)
-	if w.Code != http.StatusOK {
-		t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
-	}
-	if !strings.Contains(w.Body.String(), "hiker@example.com") {
-		t.Fatalf("respuesta inesperada: %s", w.Body.String())
 	}
 }

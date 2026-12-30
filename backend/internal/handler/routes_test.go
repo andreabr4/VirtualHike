@@ -1,4 +1,4 @@
-package main
+package handler
 
 import (
 	"context"
@@ -9,14 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andreabr4/VirtualHike/backend/internal/model"
 	"github.com/gin-gonic/gin"
 )
 
 // fakeRouteStore sustituye a PostgreSQL en los tests de rutas.
 type fakeRouteStore struct {
-	routes  []Route
-	details map[int64]RouteDetail
-	active  map[int64]*UserRoute
+	routes  []model.Route
+	details map[int64]model.RouteDetail
+	active  map[int64]*model.UserRoute
 	nextID  int64
 
 	listErr   error
@@ -27,8 +28,8 @@ type fakeRouteStore struct {
 }
 
 func newFakeRouteStore() *fakeRouteStore {
-	appalachian := RouteDetail{
-		Route: Route{
+	appalachian := model.RouteDetail{
+		Route: model.Route{
 			ID:              1,
 			Name:            "Appalachian Trail",
 			Continent:       "North America",
@@ -37,8 +38,8 @@ func newFakeRouteStore() *fakeRouteStore {
 		},
 		PathGeoJSON: json.RawMessage(`{"type":"LineString","coordinates":[]}`),
 	}
-	camino := RouteDetail{
-		Route: Route{
+	camino := model.RouteDetail{
+		Route: model.Route{
 			ID:              2,
 			Name:            "Camino Francés",
 			Continent:       "Europe",
@@ -49,30 +50,30 @@ func newFakeRouteStore() *fakeRouteStore {
 	}
 
 	return &fakeRouteStore{
-		routes: []Route{appalachian.Route, camino.Route},
-		details: map[int64]RouteDetail{
+		routes: []model.Route{appalachian.Route, camino.Route},
+		details: map[int64]model.RouteDetail{
 			appalachian.ID: appalachian,
 			camino.ID:      camino,
 		},
-		active: map[int64]*UserRoute{},
+		active: map[int64]*model.UserRoute{},
 		nextID: 1,
 	}
 }
 
-func (f *fakeRouteStore) ListRoutes(context.Context) ([]Route, error) {
+func (f *fakeRouteStore) ListRoutes(context.Context) ([]model.Route, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
 	return f.routes, nil
 }
 
-func (f *fakeRouteStore) GetRouteByID(_ context.Context, id int64) (RouteDetail, error) {
+func (f *fakeRouteStore) GetRouteByID(_ context.Context, id int64) (model.RouteDetail, error) {
 	if f.detailErr != nil {
-		return RouteDetail{}, f.detailErr
+		return model.RouteDetail{}, f.detailErr
 	}
 	detail, ok := f.details[id]
 	if !ok {
-		return RouteDetail{}, errRouteNotFound
+		return model.RouteDetail{}, model.ErrRouteNotFound
 	}
 	return detail, nil
 }
@@ -85,29 +86,32 @@ func (f *fakeRouteStore) RouteExists(_ context.Context, id int64) (bool, error) 
 	return ok, nil
 }
 
-func (f *fakeRouteStore) GetActiveUserRoute(_ context.Context, userID int64) (*UserRoute, error) {
+func (f *fakeRouteStore) GetActiveUserRoute(_ context.Context, userID int64) (*model.UserRoute, error) {
 	if f.activeErr != nil {
 		return nil, f.activeErr
 	}
 	return f.active[userID], nil
 }
 
-func (f *fakeRouteStore) StartUserRoute(_ context.Context, userID, routeID int64) (UserRoute, error) {
+func (f *fakeRouteStore) StartUserRoute(
+	_ context.Context,
+	userID, routeID int64,
+) (model.UserRoute, error) {
 	if f.startErr != nil {
-		return UserRoute{}, f.startErr
+		return model.UserRoute{}, f.startErr
 	}
 	if _, ok := f.details[routeID]; !ok {
-		return UserRoute{}, errRouteNotFound
+		return model.UserRoute{}, model.ErrRouteNotFound
 	}
 	if f.active[userID] != nil {
-		return UserRoute{}, errActiveRouteExists
+		return model.UserRoute{}, model.ErrActiveRouteExists
 	}
 
-	userRoute := &UserRoute{
+	userRoute := &model.UserRoute{
 		ID:        f.nextID,
 		UserID:    userID,
 		RouteID:   routeID,
-		Status:    routeStatusInProgress,
+		Status:    model.RouteStatusInProgress,
 		StartedAt: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
 	}
 	f.nextID++
@@ -116,21 +120,24 @@ func (f *fakeRouteStore) StartUserRoute(_ context.Context, userID, routeID int64
 	return *userRoute, nil
 }
 
-func newRoutesTestApp(store RouteStore) (*App, *gin.Engine) {
-	app := newTestApp()
-	app.routes = store
+func newRoutesTestApp(store RouteStore) (*RouteHandler, *gin.Engine) {
+	routeHandler := NewRouteHandler(store)
+	users := newFakeUserStore()
 
 	router := gin.New()
-	router.GET("/api/routes", app.handleListRoutes)
-	router.GET("/api/routes/:id", app.handleRouteDetail)
-	router.POST("/api/routes/:id/select", app.requireAuth(), app.handleSelectRoute)
+	router.GET("/api/routes", routeHandler.List)
+	router.GET("/api/routes/:id", routeHandler.Detail)
+	router.POST(
+		"/api/routes/:id/select",
+		newAuthMiddleware(users.GetUserByID),
+		routeHandler.Select,
+	)
 
-	return app, router
+	return routeHandler, router
 }
 
 func callRoutesRoute(
 	t *testing.T,
-	app *App,
 	router http.Handler,
 	method string,
 	path string,
@@ -141,11 +148,8 @@ func callRoutesRoute(
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(method, path, nil)
 	if authenticated {
-		token, err := app.newSessionToken(42)
-		if err != nil {
-			t.Fatalf("no se pudo firmar el token: %v", err)
-		}
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		token := newSessionToken(t, 42)
+		req.AddCookie(sessionCookie(token))
 	}
 	router.ServeHTTP(w, req)
 
@@ -154,16 +158,16 @@ func callRoutesRoute(
 
 func TestListRoutes(t *testing.T) {
 	store := newFakeRouteStore()
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodGet, "/api/routes", false)
+	w := callRoutesRoute(t, router, http.MethodGet, "/api/routes", false)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
 	}
 
 	var body struct {
-		Routes []Route `json:"routes"`
+		Routes []model.Route `json:"routes"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
@@ -179,9 +183,9 @@ func TestListRoutes(t *testing.T) {
 func TestListRoutesStoreError(t *testing.T) {
 	store := newFakeRouteStore()
 	store.listErr = errors.New("base de datos no disponible")
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodGet, "/api/routes", false)
+	w := callRoutesRoute(t, router, http.MethodGet, "/api/routes", false)
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusInternalServerError, w.Code)
@@ -190,17 +194,17 @@ func TestListRoutesStoreError(t *testing.T) {
 
 func TestRouteDetail(t *testing.T) {
 	store := newFakeRouteStore()
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
 	t.Run("ruta existente devuelve el trazado", func(t *testing.T) {
-		w := callRoutesRoute(t, app, router, http.MethodGet, "/api/routes/1", false)
+		w := callRoutesRoute(t, router, http.MethodGet, "/api/routes/1", false)
 
 		if w.Code != http.StatusOK {
 			t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
 		}
 
 		var body struct {
-			Route RouteDetail `json:"route"`
+			Route model.RouteDetail `json:"route"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 			t.Fatalf("JSON inválido: %v", err)
@@ -214,7 +218,7 @@ func TestRouteDetail(t *testing.T) {
 	})
 
 	t.Run("ruta inexistente devuelve 404", func(t *testing.T) {
-		w := callRoutesRoute(t, app, router, http.MethodGet, "/api/routes/99", false)
+		w := callRoutesRoute(t, router, http.MethodGet, "/api/routes/99", false)
 
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("código esperado %d, obtenido %d", http.StatusNotFound, w.Code)
@@ -222,7 +226,7 @@ func TestRouteDetail(t *testing.T) {
 	})
 
 	t.Run("identificador no válido devuelve 400", func(t *testing.T) {
-		w := callRoutesRoute(t, app, router, http.MethodGet, "/api/routes/abc", false)
+		w := callRoutesRoute(t, router, http.MethodGet, "/api/routes/abc", false)
 
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("código esperado %d, obtenido %d", http.StatusBadRequest, w.Code)
@@ -232,9 +236,9 @@ func TestRouteDetail(t *testing.T) {
 
 func TestSelectRouteRequiresAuthentication(t *testing.T) {
 	store := newFakeRouteStore()
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodPost, "/api/routes/1/select", false)
+	w := callRoutesRoute(t, router, http.MethodPost, "/api/routes/1/select", false)
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusUnauthorized, w.Code)
@@ -243,21 +247,21 @@ func TestSelectRouteRequiresAuthentication(t *testing.T) {
 
 func TestSelectRouteStartsRoute(t *testing.T) {
 	store := newFakeRouteStore()
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodPost, "/api/routes/2/select", true)
+	w := callRoutesRoute(t, router, http.MethodPost, "/api/routes/2/select", true)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("código esperado %d, obtenido %d: %s", http.StatusCreated, w.Code, w.Body.String())
 	}
 
 	var body struct {
-		UserRoute UserRoute `json:"userRoute"`
+		UserRoute model.UserRoute `json:"userRoute"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
 	}
-	if body.UserRoute.RouteID != 2 || body.UserRoute.Status != routeStatusInProgress {
+	if body.UserRoute.RouteID != 2 || body.UserRoute.Status != model.RouteStatusInProgress {
 		t.Fatalf("ruta de usuario inesperada: %+v", body.UserRoute)
 	}
 	if store.active[42] == nil || store.active[42].RouteID != 2 {
@@ -267,15 +271,15 @@ func TestSelectRouteStartsRoute(t *testing.T) {
 
 func TestSelectRouteIsIdempotent(t *testing.T) {
 	store := newFakeRouteStore()
-	store.active[42] = &UserRoute{
+	store.active[42] = &model.UserRoute{
 		ID:      7,
 		UserID:  42,
 		RouteID: 1,
-		Status:  routeStatusInProgress,
+		Status:  model.RouteStatusInProgress,
 	}
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodPost, "/api/routes/1/select", true)
+	w := callRoutesRoute(t, router, http.MethodPost, "/api/routes/1/select", true)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusOK, w.Code)
@@ -284,15 +288,15 @@ func TestSelectRouteIsIdempotent(t *testing.T) {
 
 func TestSelectRouteConflictsWithAnotherActiveRoute(t *testing.T) {
 	store := newFakeRouteStore()
-	store.active[42] = &UserRoute{
+	store.active[42] = &model.UserRoute{
 		ID:      7,
 		UserID:  42,
 		RouteID: 1,
-		Status:  routeStatusInProgress,
+		Status:  model.RouteStatusInProgress,
 	}
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodPost, "/api/routes/2/select", true)
+	w := callRoutesRoute(t, router, http.MethodPost, "/api/routes/2/select", true)
 
 	if w.Code != http.StatusConflict {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusConflict, w.Code)
@@ -311,9 +315,9 @@ func TestSelectRouteConflictsWithAnotherActiveRoute(t *testing.T) {
 
 func TestSelectRouteUnknownRoute(t *testing.T) {
 	store := newFakeRouteStore()
-	app, router := newRoutesTestApp(store)
+	_, router := newRoutesTestApp(store)
 
-	w := callRoutesRoute(t, app, router, http.MethodPost, "/api/routes/99/select", true)
+	w := callRoutesRoute(t, router, http.MethodPost, "/api/routes/99/select", true)
 
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("código esperado %d, obtenido %d", http.StatusNotFound, w.Code)

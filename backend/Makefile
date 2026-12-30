@@ -17,10 +17,10 @@ deps: ## Descarga las dependencias de Go
 
 build: ## Compila el servidor en bin/server
 	@mkdir -p $(dir $(BINARY))
-	$(GO) build -trimpath -o $(BINARY) .
+	$(GO) build -trimpath -o $(BINARY) ./cmd/server
 
 run: ## Ejecuta el servidor en local con "go run"
-	$(GO) run .
+	$(GO) run ./cmd/server
 
 test: ## Ejecuta los tests unitarios
 	$(GO) test ./...
