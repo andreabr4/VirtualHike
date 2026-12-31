@@ -14,7 +14,12 @@ RUN npm run build
 # ---- Etapa 2: servidor estático ----
 FROM nginx:1.29-alpine
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Valores por defecto para Docker Compose; Cloud Run los sobrescribe.
+ENV NGINX_PORT=80 \
+    BACKEND_UPSTREAM=http://backend:8080 \
+    NGINX_ENVSUBST_FILTER="^(NGINX_PORT|BACKEND_UPSTREAM)$"
+
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 EXPOSE 80
