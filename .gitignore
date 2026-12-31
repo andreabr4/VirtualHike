@@ -19,3 +19,7 @@ diagrams/build/
 
 texts/*
 AGENTS.md
+
+# Scripts
+scripts/gcp-key.json
+
